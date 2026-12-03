@@ -1,0 +1,37 @@
+# SAP Launcher Dashboard
+Windows 11 Electron dashboard for SAP GUI 8.00.
+
+## Run
+1. Install Node.js LTS.
+2. Open PowerShell in this folder.
+3. Run `npm install`.
+4. Run `npm start`.
+
+## Package
+Run `npm run dist`. The NSIS installer is created in `dist`.
+
+## Current launchers
+- Production: RP1, client 500, direct application-server route, logon only.
+- Dev: RD1, client 500, transaction ZPRA.
+- Monthly Lock: RP1, client 500, direct application-server route, transaction ZPRAMPMAPPROVEMAINT.
+
+Credentials are entered in Settings and are not written to the launcher JSON file. Note: sapshcut requires credentials as arguments, so they can be transiently visible to local process-inspection tools. Prefer SAP Secure Login/SNC or SAP GUI SSO when available.
+
+
+## Version 0.2
+Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPAPI-encrypted credentials for each SAP system/client key. Credentials remain local under Electron userData and are never exported.
+
+
+## Version 0.3
+- Each tile shows its **Name** as the heading, with System / Client / Transaction beneath it.
+- Settings uses a labelled, responsive grid with wide inputs; rows wrap instead of compressing.
+- **Stored credentials**: any number of records (Label, User ID, Password). Each tile picks one from a dropdown; tiles store the stable credential ID, not the label. Passwords are encrypted with Windows DPAPI (Electron safeStorage) and are never sent back to the UI. Leave Password empty when updating to keep the current one.
+- **Resolution-aware layout**: Settings > General has Screen width, Screen height and optional UI scale (%). Everything is sized in rem; the root size = 16px x min(live window, configured screen / Windows display scale) / 1600x900 reference x UI scale. The home screen is fixed to the viewport (no page scrolling); only the tile area and task list scroll internally.
+- To-do form uses a grid: task field on its own row, date and Add button beneath, so Add is always visible.
+- Upgrading from 0.2: existing "SYSTEM-CLIENT" credentials are converted automatically (label = old key) and tiles are linked to them. Backups are kept as `*.v1.bak` in the app data folder.
+
+## Version 0.4
+- To-do: drag the ⋮⋮ grip to reorder; Edit (or double-click) to change text and due date; clear the date field to remove the due date.
+- Due date field accepts `dd` (this month if today or later, otherwise next month), `dd-mm` (next year if already passed) or `dd-mm-yyyy`; the calendar button still opens a picker.
+- Filters are Pending, Completed, All, starting on Pending.
+- Window starts maximized; the first launcher tile is focused so Enter launches it.

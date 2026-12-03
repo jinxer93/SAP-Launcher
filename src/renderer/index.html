@@ -1,0 +1,74 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SAP Launcher</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div><h1>SAP Dashboard</h1><p>Jithin Xavier</p></div>
+  <button id="openSettings" type="button">Settings</button>
+</header>
+
+<main>
+  <section class="launchers">
+    <div class="section-title"><h2>Launchers</h2><input id="search" placeholder="Filter launchers"></div>
+    <div id="tiles" class="tiles"></div>
+    <p id="status" role="status"></p>
+  </section>
+  <aside class="todo-panel">
+    <h2>To-do</h2>
+    <form id="todoForm">
+      <input id="todoText" maxlength="300" placeholder="Add a task" required>
+      <div id="todoDateSlot"></div>
+      <button id="todoAdd">Add</button>
+    </form>
+    <div class="filters">
+      <button type="button" data-filter="open" class="active">Pending</button>
+      <button type="button" data-filter="done">Completed</button>
+      <button type="button" data-filter="all">All</button>
+    </div>
+    <ul id="todos"></ul>
+  </aside>
+</main>
+
+<dialog id="settings">
+  <form method="dialog" id="settingsForm">
+    <div class="dialog-head"><h2>Settings</h2><button value="cancel" class="secondary" formnovalidate>Close</button></div>
+
+    <div class="dialog-body">
+      <section class="card">
+        <h3>General</h3>
+        <div class="grid">
+          <label class="f s12"><span>SAP shortcut path (sapshcut.exe)</span><input id="sapPath" required></label>
+          <label class="f s3"><span>Screen width (px)</span><input id="screenW" type="number" min="640" max="16384" placeholder="e.g. 1920"></label>
+          <label class="f s3"><span>Screen height (px)</span><input id="screenH" type="number" min="360" max="16384" placeholder="e.g. 1080"></label>
+          <label class="f s3"><span>UI scale (%)</span><input id="uiScale" type="number" min="50" max="200" placeholder="100"></label>
+          <div class="actions s3"><button type="button" id="detectScreen" class="secondary">Use this screen</button></div>
+        </div>
+        <p class="hint">Physical screen resolution. Tile size, gaps, headings and panel width are calculated from it, together with Windows display scaling. UI scale is an optional extra adjustment (100 = automatic).</p>
+      </section>
+
+      <section class="card">
+        <div class="section-head"><h3>Tiles</h3><button id="addTile" type="button">Add tile</button></div>
+        <div id="tileEditor"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head"><h3>Stored credentials</h3><button id="addCredential" type="button">Add credential</button></div>
+        <p class="hint">Encrypted locally with Windows DPAPI. Passwords are never shown again or exported. Leave Password empty when updating to keep the current one.</p>
+        <div id="credentialEditor"></div>
+      </section>
+    </div>
+
+    <div class="dialog-foot">
+      <p id="settingsStatus" role="status"></p>
+      <menu><button value="cancel" class="secondary" formnovalidate>Cancel</button><button id="saveSettings" value="default">Save settings</button></menu>
+    </div>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

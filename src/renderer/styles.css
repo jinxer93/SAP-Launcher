@@ -1,0 +1,96 @@
+/* Everything is sized in rem. app.js sets the root font size from the configured
+   screen resolution / UI scale, so the whole layout scales together. */
+:root{font-family:"Segoe UI",Arial,sans-serif;color:#17233c;background:#eef2f7;
+  --gap:1rem;--pad:1.5rem;--tile-min:13rem;--tile-h:7.5rem;--panel-w:clamp(19rem,27vw,30rem);--h1:1.9rem}
+:root[data-density="compact"]{--gap:.7rem;--pad:1rem;--tile-min:11.5rem;--tile-h:6.5rem;--h1:1.6rem}
+:root[data-density="large"]{--gap:1.25rem;--pad:1.75rem;--tile-min:14rem;--tile-h:8.5rem;--h1:2.1rem}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden}
+body{height:100vh;display:grid;grid-template-rows:auto minmax(0,1fr)}
+h1,h2,h3,p{margin:0}
+input,button,select{font:inherit}
+
+header{background:#102a43;color:#fff;padding:1rem 1.75rem;display:flex;justify-content:space-between;align-items:center;gap:1.5rem}
+h1{font-size:var(--h1)}
+header p{opacity:.75;margin-top:.25rem}
+#openSettings{background:#fff;color:#102a43}
+
+main{display:grid;grid-template-columns:minmax(0,1fr) var(--panel-w);min-height:0}
+.launchers{padding:var(--pad);display:flex;flex-direction:column;min-height:0;min-width:0}
+.section-title{display:flex;justify-content:space-between;align-items:center;gap:var(--gap);margin-bottom:var(--gap)}
+.section-title input{padding:.55rem .7rem;border:1px solid #bac5d1;border-radius:.5rem;min-width:0;width:14rem;max-width:50%}
+.tiles{flex:1;min-height:0;overflow:auto;padding:.5rem;margin:-.5rem;display:grid;align-content:start;gap:var(--gap);
+  grid-template-columns:repeat(auto-fill,minmax(var(--tile-min),1fr));grid-auto-rows:var(--tile-h)}
+#status{margin-top:.75rem;min-height:1.5rem}
+
+.tile{background:#fff;color:#17233c;border:1px solid #d5dde6;border-radius:.75rem;padding:1rem 1.1rem;text-align:left;
+  box-shadow:0 2px 6px #20304012;cursor:pointer;display:flex;flex-direction:column;justify-content:center;gap:.45rem;min-width:0}
+.tile:hover{border-color:#137cbd;transform:translateY(-1px)}
+.tile-name{display:block;font-size:1.2rem;font-weight:700;color:#102a43;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tile-detail{display:block;color:#52677d;font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.todo-panel{background:#fff;border-left:1px solid #d5dde6;padding:var(--pad);display:flex;flex-direction:column;min-height:0;min-width:0}
+#todoForm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem;margin:var(--gap) 0}
+#todoText{grid-column:1 / -1}
+#todoText,.due,.edit-text{min-width:0;width:100%;padding:.55rem .65rem;border:1px solid #bac5d1;border-radius:.45rem;background:#fff;color:#17233c}
+.filters{display:flex;flex-wrap:wrap;gap:.4rem}
+.filters button{background:#e8eef5;color:#294056}
+.filters .active{background:#294f75;color:#fff}
+#todos{flex:1;min-height:0;overflow:auto;list-style:none;padding:.3rem;margin:calc(var(--gap) - .3rem) -.3rem 0}
+.todo{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:.55rem;padding:.65rem 0;border-bottom:1px solid #e6ebf0;align-items:center}
+.todo .text{overflow-wrap:anywhere}
+.todo.done .text{text-decoration:line-through;color:#7c8794}
+.todo small{display:block;color:#718096;margin-top:.25rem}
+
+button{border:0;border-radius:.45rem;padding:.55rem .8rem;cursor:pointer;background:#1677b8;color:#fff}
+.secondary{background:#e8eef5;color:#294056}
+.delete{background:transparent;color:#9b2c2c;padding:.15rem .4rem}
+:focus-visible{outline:3px solid #f6ad55;outline-offset:2px}
+
+/* ---- Settings dialog ---- */
+dialog{border:0;border-radius:.9rem;width:min(80rem,96vw);max-height:92vh;padding:0;box-shadow:0 20px 70px #0005;color:#17233c}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:#0b172880}
+#settingsForm{display:flex;flex-direction:column;min-height:0;max-height:92vh}
+.dialog-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1.1rem 1.5rem .6rem}
+.dialog-body{flex:1;min-height:0;overflow:auto;padding:.25rem 1.5rem 1rem;display:flex;flex-direction:column;gap:1.1rem}
+.dialog-foot{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.8rem 1.5rem;border-top:1px solid #e1e7ee}
+.dialog-foot p{min-height:1.25rem;font-size:.9rem}
+menu{display:flex;gap:.5rem;margin:0;padding:0}
+
+.card{container-type:inline-size;border:1px solid #e1e7ee;border-radius:.7rem;padding:1rem 1.1rem}
+.card h3{font-size:1.05rem;margin-bottom:.75rem}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.5rem}
+.section-head h3{margin:0}
+.hint{font-size:.85rem;color:#52677d;margin:.5rem 0}
+
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:.7rem 1rem;align-items:end}
+.row-card{border:1px solid #e1e7ee;border-radius:.6rem;padding:.8rem;margin:.6rem 0;background:#f8fafc}
+.s2{grid-column:span 2}.s3{grid-column:span 3}.s4{grid-column:span 4}.s5{grid-column:span 5}.s12{grid-column:span 12}
+.f{display:flex;flex-direction:column;gap:.3rem;min-width:0;font-size:.8rem;font-weight:600;color:#486581}
+.f input,.f select{width:100%;min-width:0;padding:.55rem .7rem;font-size:1rem;font-weight:400;color:#17233c;background:#fff;border:1px solid #bac5d1;border-radius:.4rem}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:.75rem;flex-wrap:wrap;min-width:0}
+.check{display:flex;align-items:center;gap:.4rem;font-size:.95rem}
+
+@container (max-width:50rem){.s2,.s3,.s4,.s5{grid-column:span 6}}
+@container (max-width:28rem){.s2,.s3,.s4,.s5,.s12{grid-column:span 12}}
+
+/* ---- To-do editing, dates, drag & drop ---- */
+.todo.editing{grid-template-columns:auto minmax(0,1fr)}
+.editor{display:flex;flex-direction:column;gap:.4rem;min-width:0}
+.row-actions{display:flex;gap:.25rem;align-items:center}
+.editor .row-actions{justify-content:flex-end;gap:.5rem}
+.editor .delete{background:#b83232;color:#fff;padding:.55rem .8rem;margin-right:auto}
+.edit{background:transparent;color:#1677b8;padding:.15rem .4rem}
+.empty{padding:.5rem 0;color:#52677d}
+.grip{cursor:grab;color:#9aa5b1;user-select:none;padding:.1rem .15rem;line-height:1.3}
+.grip:hover{color:#294056}
+.todo.dragging{opacity:.4}
+.todo.drop-before{box-shadow:0 -2px 0 #1677b8}
+.todo.drop-after{box-shadow:0 2px 0 #1677b8}
+.datefield{position:relative;display:flex;min-width:0}
+.datefield .due{padding-right:2.2rem}
+.pick{position:absolute;right:.2rem;top:50%;transform:translateY(-50%);background:transparent;color:#294056;padding:.25rem;display:flex}
+.datefield input.native{position:absolute;left:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
+.todo input[type="checkbox"]{ width:1.3rem; height:1.3rem; margin:0; align-self:center; accent-color:#1677b8; cursor:pointer; } 
+.todo.editing input[type="checkbox"]{align-self:start}  /* keep it at the top while editing */

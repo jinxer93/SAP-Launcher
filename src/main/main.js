@@ -1,0 +1,66 @@
+const { app, BrowserWindow, ipcMain } = require('electron');
+const path = require('path'), fs = require('fs');
+const { spawn } = require('child_process');
+const { LocalJsonStorage } = require('./storage/local-json-adapter');
+const configs = require('./config-service');
+const credentials = require('./credential-service');
+let win, config, store;
+
+function createWindow() {
+  win = new BrowserWindow({ show: false, width: 1280, height: 780, minWidth: 820, minHeight: 560, webPreferences: { preload: path.join(__dirname, '../preload/preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  win.removeMenu();
+  win.once('ready-to-show', () => { win.maximize(); win.show(); win.webContents.focus(); });
+  win.loadFile(path.join(__dirname, '../renderer/index.html'));
+}
+app.whenReady().then(() => {
+  credentials.migrate();
+  config = configs.load(credentials.list().map(c => c.id));
+  store = new LocalJsonStorage(path.join(app.getPath('userData'), 'todos.json'));
+  createWindow();
+});
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+
+// Tiles sent to the renderer never include GUI parameters or credential references.
+const publicTiles = () => config.launchers.filter(x => x.enabled).sort((a, b) => a.order - b.order).map(({ guiParm, credentialId, ...x }) => x);
+
+ipcMain.handle('launchers:list', () => publicTiles());
+ipcMain.handle('display:get', () => config.display);
+ipcMain.handle('settings:get', () => ({ sapshcutPath: config.sapshcutPath, display: config.display, launchers: config.launchers, credentials: credentials.list() }));
+ipcMain.handle('settings:save', (_e, d) => {
+  const known = new Set(credentials.list().map(c => c.id));
+  for (const x of d.launchers || []) {
+    if (x.credentialId && !known.has(x.credentialId)) throw new Error(`Tile "${x.label}" uses a stored credential that no longer exists`);
+  }
+  config = configs.save({ schemaVersion: 2, sapshcutPath: String(d.sapshcutPath || ''), display: d.display, launchers: d.launchers });
+  return { display: config.display };
+});
+ipcMain.handle('credentials:list', () => credentials.list());
+ipcMain.handle('credentials:save', (_e, d) => { credentials.save(d); return credentials.list(); });
+ipcMain.handle('credentials:remove', (_e, id) => {
+  credentials.remove(id);
+  config.launchers.forEach(x => { if (x.credentialId === id) x.credentialId = null; });
+  config = configs.save(config);
+  return credentials.list();
+});
+
+ipcMain.handle('sap:launch', async (_e, req) => {
+  const item = config.launchers.find(x => x.id === req.id && x.enabled);
+  if (!item) throw new Error('Unknown launcher');
+  if (!fs.existsSync(config.sapshcutPath)) throw new Error('sapshcut.exe not found');
+  if (!item.credentialId) throw new Error(`Select a stored credential for "${item.label}" in Settings`);
+  const c = credentials.load(item.credentialId);
+  if (!c) throw new Error(`The stored credential for "${item.label}" no longer exists`);
+  const args = ['-maxgui', `-client=${item.client}`, `-system=${item.system}`];
+  if (item.guiParm) args.push(`-guiparm=${item.guiParm}`);
+  if (item.transaction) args.push(`-command=${item.transaction}`);
+  args.push(`-user=${c.username}`, `-pw=${c.password}`);
+  try {
+    return await new Promise((resolve, reject) => {
+      const child = spawn(config.sapshcutPath, args, { windowsHide: true, detached: true, stdio: 'ignore', shell: false });
+      child.once('error', e => reject(new Error(`SAP launch failed: ${e.message}`)));
+      child.once('spawn', () => { child.unref(); resolve({ ok: true, label: item.label }); });
+    });
+  } finally { c.username = ''; c.password = ''; args.fill(''); }
+});
+ipcMain.handle('todos:list', () => store.read().items);
+ipcMain.handle('todos:save', (_e, items) => store.save(items));

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 2,
+  "sapshcutPath": "C:\\Program Files\\SAP\\FrontEnd\\SAPgui\\sapshcut.exe",
+  "display": {"screenWidth": 2560, "screenHeight": 1600, "uiScale": 100},
+  "launchers": [
+    {"id":"rp1-production","label":"Production","group":"SAP Clients","system":"RP1","client":"500","guiParm":"/H/10.212.41.55/S/3201","transaction":null,"credentialId":null,"order":1,"enabled":true},
+    {"id":"rd1-dev-zpra","label":"Dev","group":"SAP Transactions","system":"RD1","client":"500","guiParm":null,"transaction":"ZPRA","credentialId":null,"order":2,"enabled":true},
+    {"id":"rp1-monthly-lock","label":"Monthly Lock","group":"SAP Transactions","system":"RP1","client":"500","guiParm":"/H/10.212.41.55/S/3201","transaction":"ZPRAMPMAPPROVEMAINT","credentialId":null,"order":3,"enabled":true}
+  ]
+}
