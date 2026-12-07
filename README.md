@@ -47,3 +47,13 @@ Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPA
 - To-do rows update in place after a toggle or edit, so keyboard focus and list scroll stay put.
 - Overdue tasks are highlighted with a red marker and an **Overdue · date** label.
 - The to-do panel has an optional **Sort: due date** toggle. Manual order remains the default so drag reordering still works; drag handles are hidden while due-date sorting is active.
+- Launch results are colour-coded (green success, red failure) and transient messages clear automatically.
+- Tiles have an accent colour; RP1 defaults to red, RQ1 to blue and RD1 to green. The accent can be changed per tile in Settings.
+- The launcher search also matches client and system group; press Esc to clear it.
+- The Settings tile editor supports drag or ↑/↓ reordering, Duplicate, and Remove with an inline confirmation and Undo prompt.
+- Credential rows can show/hide the password, flag unsaved changes, and list the tiles that use a credential before it is removed.
+- Destructive actions (remove tile, remove credential, clear completed, discard settings) use inline confirmation instead of blocking dialogs.
+- To-do grips are keyboard-focusable; press ↑/↓ on a grip to reorder that task. The date-picker button is also in the tab order.
+- **Clear completed** appears at the bottom of the To-do panel whenever completed tasks exist.
+- Closing Settings with unsaved changes asks for confirmation; Cancel discards local edits.
+- The SAP path has a **Browse…** picker and an inline check that the chosen file is `sapshcut.exe`.

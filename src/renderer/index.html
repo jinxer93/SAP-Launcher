@@ -31,18 +31,19 @@
       <button type="button" data-filter="all">All</button>
     </div>
     <ul id="todos"></ul>
+    <div id="todoFoot" class="todo-foot"></div>
   </aside>
 </main>
 
 <dialog id="settings">
   <form method="dialog" id="settingsForm">
-    <div class="dialog-head"><h2>Settings</h2><button value="cancel" class="secondary" formnovalidate>Close</button></div>
+    <div class="dialog-head"><h2>Settings</h2><button type="button" id="closeSettings" class="secondary">Close</button></div>
 
     <div class="dialog-body">
       <section class="card">
         <h3>General</h3>
         <div class="grid">
-          <label class="f s12"><span>SAP shortcut path (sapshcut.exe)</span><input id="sapPath" required></label>
+          <label class="f s12"><span>SAP shortcut path (sapshcut.exe)</span><div class="path-row"><input id="sapPath" required><button type="button" id="browseSapPath" class="secondary">Browse…</button></div><small id="sapPathCheck" class="sap-check" role="status" aria-live="polite"></small></label>
           <label class="f s3"><span>Screen width (px)</span><input id="screenW" type="number" min="640" max="16384" placeholder="e.g. 1920"></label>
           <label class="f s3"><span>Screen height (px)</span><input id="screenH" type="number" min="360" max="16384" placeholder="e.g. 1080"></label>
           <label class="f s3"><span>UI scale (%)</span><input id="uiScale" type="number" min="50" max="200" placeholder="100"></label>
@@ -53,6 +54,7 @@
 
       <section class="card">
         <div class="section-head"><h3>Tiles</h3><button id="addTile" type="button">Add tile</button></div>
+        <div id="tileNotice" class="notice" role="status" aria-live="polite" hidden></div>
         <div id="tileEditor"></div>
       </section>
 
@@ -65,7 +67,8 @@
 
     <div class="dialog-foot">
       <p id="settingsStatus" role="status"></p>
-      <menu><button value="cancel" class="secondary" formnovalidate>Cancel</button><button id="saveSettings" value="default">Save settings</button></menu>
+      <menu><button type="button" id="cancelSettings" class="secondary">Cancel</button><button id="saveSettings" value="default">Save settings</button></menu>
+      <div id="settingsConfirm" class="confirm-bar" role="alert" hidden></div>
     </div>
   </form>
 </dialog>

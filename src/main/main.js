@@ -53,6 +53,28 @@ app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(
 // Tiles sent to the renderer never include GUI parameters or credential references.
 const publicTiles = () => config.launchers.filter(x => x.enabled).sort((a, b) => a.order - b.order).map(({ guiParm, credentialId, ...x }) => x);
 
+// Validate the configured executable up front so Settings can report a bad path
+// instead of the first launch failing.
+function checkSapPath(p) {
+  const value = String(p || '').trim();
+  if (!value) return { ok: false, message: 'Choose the SAP shortcut program (sapshcut.exe).' };
+  let st;
+  try { st = fs.statSync(value); }
+  catch { return { ok: false, message: 'File not found at that path.' }; }
+  if (!st.isFile()) return { ok: false, message: 'That path is a folder, not sapshcut.exe.' };
+  if (path.basename(value).toLowerCase() !== 'sapshcut.exe') return { ok: false, message: 'That file is not sapshcut.exe.' };
+  return { ok: true, message: 'sapshcut.exe found.' };
+}
+ipcMain.handle('sap:checkPath', (_e, p) => checkSapPath(p));
+ipcMain.handle('sap:pickPath', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Select sapshcut.exe',
+    properties: ['openFile'],
+    filters: [{ name: 'SAP shortcut', extensions: ['exe'] }]
+  });
+  return r.canceled ? null : r.filePaths[0];
+});
+
 ipcMain.handle('launchers:list', () => publicTiles());
 ipcMain.handle('display:get', () => config.display);
 ipcMain.handle('settings:get', () => ({ sapshcutPath: config.sapshcutPath, display: config.display, launchers: config.launchers, credentials: credentials.list() }));
@@ -61,7 +83,9 @@ ipcMain.handle('settings:save', (_e, d) => {
   for (const x of d.launchers || []) {
     if (x.credentialId && !known.has(x.credentialId)) throw new Error(`Tile "${x.label}" uses a stored credential that no longer exists`);
   }
-  config = configs.save({ schemaVersion: 2, sapshcutPath: String(d.sapshcutPath || ''), display: d.display, launchers: d.launchers });
+  const pathCheck = checkSapPath(d.sapshcutPath);
+  if (!pathCheck.ok) throw new Error(`SAP shortcut path: ${pathCheck.message}`);
+  config = configs.save({ schemaVersion: 2, sapshcutPath: String(d.sapshcutPath || '').trim(), display: d.display, launchers: d.launchers });
   return { display: config.display };
 });
 ipcMain.handle('credentials:list', () => credentials.list());
@@ -76,7 +100,7 @@ ipcMain.handle('credentials:remove', (_e, id) => {
 ipcMain.handle('sap:launch', async (_e, req) => {
   const item = config.launchers.find(x => x.id === req.id && x.enabled);
   if (!item) throw new Error('Unknown launcher');
-  if (!fs.existsSync(config.sapshcutPath)) throw new Error('sapshcut.exe not found');
+  if (!fs.existsSync(config.sapshcutPath)) throw new Error('sapshcut.exe was not found at the configured path. Check Settings.');
   if (!item.credentialId) throw new Error(`Select a stored credential for "${item.label}" in Settings`);
   const c = credentials.load(item.credentialId);
   if (!c) throw new Error(`The stored credential for "${item.label}" no longer exists`);

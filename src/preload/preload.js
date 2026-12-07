@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('dashboard', {
   getDisplay: () => call('display:get'),
   getSettings: () => call('settings:get'),
   saveSettings: d => call('settings:save', d),
+  checkSapPath: p => call('sap:checkPath', p),
+  pickSapPath: () => call('sap:pickPath'),
   listCredentials: () => call('credentials:list'),
   saveCredential: d => call('credentials:save', d),   // { id, label, username, password }
   removeCredential: id => call('credentials:remove', id)

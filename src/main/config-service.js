@@ -5,6 +5,8 @@ const { preserveCorrupt, readJson, writeJsonAtomic, backupIfValid } = require('.
 
 const SCHEMA = 2;
 const CRED_ID = /^[a-z0-9-]{3,40}$/;
+const ACCENTS = ['red', 'amber', 'green', 'blue', 'purple', 'slate'];
+const DEFAULT_ACCENT = { RP1: 'red', RQ1: 'blue', RD1: 'green' };
 
 const userFile = () => path.join(app.getPath('userData'), 'launchers.json');
 const bundled = () => path.join(app.getAppPath(), 'config', 'launchers.json');
@@ -40,6 +42,7 @@ function cleanLauncher(x, seen) {
     guiParm: x.guiParm || null,
     transaction: x.transaction || null,
     credentialId: x.credentialId && CRED_ID.test(x.credentialId) ? x.credentialId : null,
+    accent: ACCENTS.includes(x.accent) ? x.accent : (DEFAULT_ACCENT[x.system] || 'slate'),
     order: Number.isFinite(x.order) ? x.order : 0,
     enabled: Boolean(x.enabled)
   };
