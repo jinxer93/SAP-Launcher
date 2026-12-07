@@ -41,6 +41,18 @@
 
     <div class="dialog-body">
       <section class="card">
+        <div class="section-head"><h3>Credentials</h3><button id="addCredential" type="button">Add credential</button></div>
+        <p class="hint">Encrypted locally with Windows DPAPI. Passwords are never shown again or exported. Leave Password empty when updating to keep the current one.</p>
+        <div id="credentialEditor"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head"><h3>Launcher Tiles</h3><button id="addTile" type="button">Add tile</button></div>
+        <div id="tileNotice" class="notice" role="status" aria-live="polite" hidden></div>
+        <div id="tileEditor"></div>
+      </section>
+
+      <section class="card">
         <h3>General</h3>
         <div class="grid">
           <label class="f s12"><span>SAP shortcut path (sapshcut.exe)</span><div class="path-row"><input id="sapPath" required><button type="button" id="browseSapPath" class="secondary">Browse…</button></div><small id="sapPathCheck" class="sap-check" role="status" aria-live="polite"></small></label>
@@ -50,18 +62,6 @@
           <div class="actions s3"><button type="button" id="detectScreen" class="secondary">Use this screen</button></div>
         </div>
         <p class="hint">Physical screen resolution. Tile size, gaps, headings and panel width are calculated from it, together with Windows display scaling. UI scale is an optional extra adjustment (100 = automatic).</p>
-      </section>
-
-      <section class="card">
-        <div class="section-head"><h3>Tiles</h3><button id="addTile" type="button">Add tile</button></div>
-        <div id="tileNotice" class="notice" role="status" aria-live="polite" hidden></div>
-        <div id="tileEditor"></div>
-      </section>
-
-      <section class="card">
-        <div class="section-head"><h3>Stored credentials</h3><button id="addCredential" type="button">Add credential</button></div>
-        <p class="hint">Encrypted locally with Windows DPAPI. Passwords are never shown again or exported. Leave Password empty when updating to keep the current one.</p>
-        <div id="credentialEditor"></div>
       </section>
     </div>
 

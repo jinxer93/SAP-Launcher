@@ -461,20 +461,25 @@ function drawTiles() {
     row.dataset.tileId = x.id;
     const confirming = confirmingTileId === x.id;
     row.innerHTML =
+      `<div class="tile-accent-line accent-${accentOf(x)}" aria-hidden="true"></div>` +
       `<div class="row-tools"><span class="grip" title="Drag to reorder" aria-hidden="true">⋮⋮</span>` +
         `<button type="button" class="secondary up" title="Move up" aria-label="Move ${esc(x.label)} up" ${i === 0 ? 'disabled' : ''}>↑</button>` +
         `<button type="button" class="secondary down" title="Move down" aria-label="Move ${esc(x.label)} down" ${i === count - 1 ? 'disabled' : ''}>↓</button>` +
+        `<label class="check"><input data-k="enabled" type="checkbox" ${x.enabled ? 'checked' : ''}> Enabled</label>` +
       `</div><div class="grid">` +
         field('s4', 'Name', `<input data-k="label" value="${esc(x.label)}" placeholder="Tile name" maxlength="40">`) +
         field('s2', 'System', `<input data-k="system" value="${esc(x.system)}" placeholder="RP1" maxlength="10">`) +
         field('s2', 'Client', `<input data-k="client" value="${esc(x.client)}" placeholder="500" maxlength="3">`) +
-        field('s4', 'Accent', `<select data-k="accent">${accentSelect(accentOf(x))}</select>`) +
+        field('s2', 'Accent', `<select data-k="accent">${accentSelect(accentOf(x))}</select>`) +
+        field('s2', 'Credential', `<select data-k="credentialId">${credentialOptions(x.credentialId)}</select>`) +
         field('s5', 'Transaction', `<input data-k="transaction" value="${esc(x.transaction || '')}" placeholder="Optional T-code">`) +
         field('s5', 'GUI parameters', `<input data-k="guiParm" value="${esc(x.guiParm || '')}" placeholder="/H/10.0.0.1/S/3201">`) +
-        field('s4', 'Stored credential', `<select data-k="credentialId">${credentialOptions(x.credentialId)}</select>`) +
-      `</div><div class="tile-foot"><label class="check"><input data-k="enabled" type="checkbox" ${x.enabled ? 'checked' : ''}> Enabled</label>` +
-        `<div class="tile-actions"><button type="button" class="secondary dup">Duplicate</button><button type="button" class="delete" ${confirming ? 'disabled' : ''}>Remove</button></div></div>` +
+        `<div class="actions s2"><div class="tile-actions"><button type="button" class="secondary dup">Duplicate</button><button type="button" class="delete" ${confirming ? 'disabled' : ''}>Remove</button></div></div>` +
+      `</div>` +
       (confirming ? `<div class="confirm-bar"><span>Remove “${esc(x.label)}”?</span><button type="button" class="secondary cancel-remove">Cancel</button><button type="button" class="danger confirm-remove">Remove</button></div>` : '');
+    // The accent line at the top of the box updates as the accent changes.
+    const accentLine = row.querySelector('.tile-accent-line');
+    const refreshAccentLine = () => { accentLine.className = `tile-accent-line accent-${accentOf(x)}`; };
     row.querySelectorAll('[data-k]').forEach(el => {
       const k = el.dataset.k;
       const handler = () => {
@@ -492,6 +497,7 @@ function drawTiles() {
         else if (k === 'transaction') { el.value = el.value.toUpperCase(); x[k] = el.value.trim(); }
         else if (k === 'credentialId') x[k] = el.value || null;
         else x[k] = el.value;
+        refreshAccentLine();
       };
       el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', handler);
     });
@@ -593,20 +599,22 @@ function drawCredentials() {
     const confirming = confirmingCredId === c.id;
     const used = settingsData.launchers.filter(t => t.credentialId === c.id).map(t => t.label || 'Untitled tile');
     row.innerHTML =
-      `<div class="grid">` +
-        field('s3', 'Label', `<input data-k="label" value="${esc(c.label)}" placeholder="e.g. RP1 production" maxlength="40">`) +
-        field('s3', 'User ID', `<input data-k="userId" value="${esc(c.userId)}" placeholder="User ID" autocomplete="off">`) +
-        `<label class="f s3"><span>Password</span><div class="pw-row"><input data-k="password" type="password" value="${esc(c.password)}" placeholder="${c.saved ? 'Leave empty to keep current' : 'Password'}" autocomplete="new-password"><button type="button" class="secondary pw-toggle" aria-label="Show password" aria-pressed="false">Show</button></div></label>` +
-        `<div class="actions s3"><span class="cred-state"></span><button type="button" class="credSave">${c.saved ? 'Update' : 'Save'}</button><button type="button" class="delete credRemove" ${confirming ? 'disabled' : ''}>Remove</button></div>` +
+      `<div class="cred-grid">` +
+        field('cred-field cred-label', 'Label', `<input data-k="label" value="${esc(c.label)}" placeholder="e.g. RP1 production" maxlength="40">`) +
+        field('cred-field cred-user', 'User ID', `<input data-k="userId" value="${esc(c.userId)}" placeholder="User ID" autocomplete="off">`) +
+        `<label class="f cred-field cred-password"><span>Password</span><div class="pw-row"><input data-k="password" type="password" value="${esc(c.password)}" placeholder="${c.saved ? 'Leave empty to keep current' : 'Password'}" autocomplete="new-password"><button type="button" class="secondary pw-toggle" aria-label="Show password" aria-pressed="false">Show</button></div></label>` +
+        `<div class="actions cred-actions"><span class="cred-state"></span><button type="button" class="credSave">${c.saved ? 'Update' : 'Save'}</button><button type="button" class="delete credRemove" ${confirming ? 'disabled' : ''}>Remove</button></div>` +
       `</div>` +
       (confirming ? `<div class="confirm-bar"><span>Remove ${c.saved ? `stored credential “${esc(c.savedLabel)}”` : 'this unsaved credential'}?` +
         (used.length ? ` Used by: ${used.map(u => esc(u)).join(', ')}. Those tiles will have no credential.` : '') +
         `</span><button type="button" class="secondary cancel-remove">Cancel</button><button type="button" class="danger confirm-remove">Remove</button></div>` : '');
     const badge = row.querySelector('.cred-state');
+    const saveBtn = row.querySelector('.credSave');
     const refresh = () => {
       const dirty = credDirty(c);
       badge.className = `cred-state ${!c.saved ? 'new' : dirty ? 'dirty' : 'saved'}`;
       badge.textContent = !c.saved ? 'Not saved' : dirty ? 'Unsaved changes' : 'Saved';
+      saveBtn.hidden = !dirty;   // only offer Update/Save when there is something to save
     };
     row.querySelectorAll('[data-k]').forEach(el => el.addEventListener('input', () => { c[el.dataset.k] = el.value; refresh(); }));
     refresh();
