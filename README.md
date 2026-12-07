@@ -35,3 +35,9 @@ Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPA
 - Due date field accepts `dd` (this month if today or later, otherwise next month), `dd-mm` (next year if already passed) or `dd-mm-yyyy`; the calendar button still opens a picker.
 - Filters are Pending, Completed, All, starting on Pending.
 - Window starts maximized; the first launcher tile is focused so Enter launches it.
+
+## Data safety
+- `launchers.json`, `credentials.enc.json` and `todos.json` keep a `.bak` copy of the last valid version.
+- If a file is damaged, it is copied to `*.corrupt-<timestamp>` and the last good backup (or bundled defaults) is restored automatically. The app explains what happened at startup.
+- A file that cannot be read (for example because it is locked) is left untouched rather than overwritten.
+- A startup failure that cannot be recovered now shows an error dialog instead of failing silently.

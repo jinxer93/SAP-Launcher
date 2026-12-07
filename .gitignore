@@ -12,6 +12,7 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+opencode.json
 
 # Logs, temporary and recovery files
 *.log

@@ -1,6 +1,7 @@
 const { app } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { preserveCorrupt, readJson, writeJsonAtomic, backupIfValid } = require('./storage/safe-fs');
 
 const SCHEMA = 2;
 const CRED_ID = /^[a-z0-9-]{3,40}$/;
@@ -71,19 +72,74 @@ function migrate(d, credentialIds) {
 }
 
 function write(d) {
-  const f = userFile(), t = f + '.tmp';
-  fs.writeFileSync(t, JSON.stringify(d, null, 2), 'utf8');
-  fs.renameSync(t, f);
+  const f = userFile();
+  backupIfValid(f);
+  writeJsonAtomic(f, d);
 }
 
+function tryLoad(file, credentialIds) {
+  const raw = readJson(file);
+  const migrated = Boolean(raw) && raw.schemaVersion === 1;
+  const clean = validate(migrate(raw, credentialIds));
+  return { clean, migrated };
+}
+
+function recoverFrom(f, credentialIds, heal, reason) {
+  const kept = heal ? preserveCorrupt(f) : null;
+  const sources = [
+    [f + '.bak', 'the last good backup'],
+    [bundled(), 'the bundled defaults']
+  ];
+  for (const [source, name] of sources) {
+    if (!fs.existsSync(source)) continue;
+    try {
+      const { clean } = tryLoad(source, credentialIds);
+      // Do not call write() here: it could replace the good backup with the damaged file.
+      if (heal) writeJsonAtomic(f, clean);
+      return {
+        config: clean,
+        warning: reason + ' ' +
+          (kept ? `A copy of the damaged file was kept at "${kept}". ` : '') +
+          `Restored ${name}.` +
+          (heal ? '' : ' The original file was left untouched.')
+      };
+    } catch { /* try the next source */ }
+  }
+  throw new Error(
+    reason + ' No usable backup was found.' +
+    (kept ? ` A copy of the damaged file was kept at "${kept}".` : '')
+  );
+}
+
+// Returns { config, warning }. A damaged or structurally invalid user file is
+// copied aside, then the last good backup (or the bundled defaults) is restored.
 function load(credentialIds = []) {
   const f = userFile();
   if (!fs.existsSync(f)) fs.copyFileSync(bundled(), f);
-  const raw = JSON.parse(fs.readFileSync(f, 'utf8'));
-  const migrated = raw.schemaVersion === 1;
-  const clean = validate(migrate(raw, credentialIds));
-  if (migrated) { fs.copyFileSync(f, f + '.v1.bak'); write(clean); }
-  return clean;
+
+  let raw;
+  try {
+    raw = readJson(f);
+  } catch (err) {
+    // An fs error (for example a locked file) is likely temporary: do not overwrite it.
+    const transient = Boolean(err && err.code);
+    return recoverFrom(f, credentialIds, !transient,
+      `The saved launcher configuration could not be read (${err.message}).`);
+  }
+
+  try {
+    const migrated = Boolean(raw) && raw.schemaVersion === 1;
+    const clean = validate(migrate(raw, credentialIds));
+    if (migrated) {
+      try { fs.copyFileSync(f, f + '.v1.bak'); } catch { /* best effort */ }
+      write(clean);
+    }
+    return { config: clean, warning: null };
+  } catch (err) {
+    // Valid JSON but an invalid structure is still corruption.
+    return recoverFrom(f, credentialIds, true,
+      `The saved launcher configuration is invalid (${err.message}).`);
+  }
 }
 
 function save(d) {

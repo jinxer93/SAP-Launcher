@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const path = require('path'), fs = require('fs');
 const { spawn } = require('child_process');
 const { LocalJsonStorage } = require('./storage/local-json-adapter');
@@ -13,10 +13,40 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '../renderer/index.html'));
 }
 app.whenReady().then(() => {
-  credentials.migrate();
-  config = configs.load(credentials.list().map(c => c.id));
-  store = new LocalJsonStorage(path.join(app.getPath('userData'), 'todos.json'));
-  createWindow();
+  const warnings = [];
+  try {
+    credentials.migrate();
+    const credentialWarning = credentials.takeWarning();
+    if (credentialWarning) warnings.push(credentialWarning);
+
+    const loaded = configs.load(credentials.list().map(c => c.id));
+    config = loaded.config;
+    if (loaded.warning) warnings.push(loaded.warning);
+
+    store = new LocalJsonStorage(path.join(app.getPath('userData'), 'todos.json'));
+    store.read();
+    const todoWarning = store.takeWarning();
+    if (todoWarning) warnings.push(todoWarning);
+
+    createWindow();
+  } catch (err) {
+    dialog.showErrorBox('SAP Launcher could not start', String(err && err.message ? err.message : err));
+    app.quit();
+    return;
+  }
+
+  // A damaged file is recovered automatically; tell the user where the copy went.
+  if (warnings.length) {
+    win.once('ready-to-show', () => {
+      dialog.showMessageBox(win, {
+        type: 'warning',
+        title: 'Saved data was recovered',
+        message: 'SAP Launcher found a problem with its saved data.',
+        detail: warnings.join('\n\n'),
+        buttons: ['OK']
+      });
+    });
+  }
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 
