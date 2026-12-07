@@ -1,6 +1,6 @@
-let launchers = [], todos = [], filter = 'open', settingsData;
+let launchers = [], todos = [], filter = 'open', settingsData, sortDue = false;
 let display = { screenWidth: null, screenHeight: null, uiScale: 100 };
-const $ = s => document.querySelector(s), status = $('#status');
+const $ = s => document.querySelector(s), status = $('#status'), launching = new Set();
 const esc = v => String(v ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
 
 /* ---------- Resolution-aware scaling ----------
@@ -23,27 +23,69 @@ function applyScale() {
 window.addEventListener('resize', applyScale);
 
 /* ---------- Launchers ---------- */
+const tileDetail = x => `${x.system}${x.transaction ? ' / ' + x.transaction : ' / Logon'}`;
+
+function setLaunching(id, on) {
+  const tile = document.querySelector(`.tile[data-id="${id}"]`);
+  if (!tile) return;
+  tile.disabled = on;
+  tile.classList.toggle('launching', on);
+  tile.setAttribute('aria-busy', on ? 'true' : 'false');
+  const detail = tile.querySelector('.tile-detail');
+  if (detail) detail.textContent = on ? 'Launching…' : tile.dataset.detail;
+}
+
+async function launchTile(x) {
+  if (launching.has(x.id)) return;   // ignore a second click/Enter while spawning
+  launching.add(x.id);
+  setLaunching(x.id, true);
+  status.textContent = `Launching ${x.label}…`;
+  try {
+    const r = await window.dashboard.launch(x.id);
+    status.textContent = `Opened ${r.label}`;
+  } catch (e) {
+    status.textContent = e.message;
+  } finally {
+    launching.delete(x.id);
+    setLaunching(x.id, false);
+  }
+}
+
 function renderLaunchers() {
   const q = $('#search').value.toLowerCase(), box = $('#tiles');
   box.innerHTML = '';
   launchers.filter(x => (x.label + ' ' + x.system + ' ' + (x.transaction || '')).toLowerCase().includes(q)).forEach(x => {
     const b = document.createElement('button');
-    b.type = 'button'; b.className = 'tile';
-    b.innerHTML = `<b class="tile-name">${esc(x.label)}</b><span class="tile-detail">${esc(x.system)}${x.transaction ? ' / ' + esc(x.transaction) : ' / Logon'}</span>`;
-    b.onclick = async () => {
-      status.textContent = 'Launching…';
-      try { const r = await window.dashboard.launch(x.id); status.textContent = `Opened ${r.label}`; }
-      catch (e) { status.textContent = e.message; }
-    };
+    const busy = launching.has(x.id);
+    b.type = 'button'; b.className = 'tile' + (busy ? ' launching' : '');
+    b.dataset.id = x.id;
+    b.dataset.detail = tileDetail(x);
+    b.disabled = busy;
+    b.setAttribute('aria-busy', busy ? 'true' : 'false');
+    b.innerHTML = `<b class="tile-name">${esc(x.label)}</b><span class="tile-detail">${busy ? 'Launching…' : esc(b.dataset.detail)}</span>`;
+    b.onclick = () => launchTile(x);
     box.appendChild(b);
   });
 }
 
 /* ---------- To-do ---------- */
-let editingId = null, dragId = null;
+let editingId = null, dragId = null, todoSaveVersion = 0;
 const pad = n => String(n).padStart(2, '0');
 const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const fmtDue = iso => (iso ? iso.split('-').reverse().join('-') : '');
+const isOverdue = x => !x.completed && Boolean(x.dueDate) && x.dueDate < isoOf(new Date());
+
+// Items shown by the current status filter, optionally sorted by due date.
+// Manual order is the stored array order, so drag reordering keeps working when
+// sorting is off (the default).
+function visibleTodos() {
+  const list = todos.filter(x => filter === 'all' || (filter === 'done' ? x.completed : !x.completed) || x.id === editingId);
+  if (!sortDue) return list;
+  return list.slice().sort((a, b) =>
+    (Number(a.completed) - Number(b.completed)) ||
+    (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99')
+  );
+}
 
 // Accepts "dd", "dd-mm" or "dd-mm-yyyy" (separators - / .). Returns {value:'YYYY-MM-DD'|null} or {error}.
 //  dd only    -> this month if the day is today or later, otherwise next month (skips months without that day)
@@ -100,35 +142,76 @@ function moveTodo(targetId, after) {
   saveTodos();
 }
 
+function focusTodo(id, sel = '.edit') {
+  const row = document.querySelector(`#todos .todo[data-id="${id}"]`);
+  const el = row && row.querySelector(sel);
+  el?.focus?.();
+}
+
+function ensureEmptyState() {
+  const ul = $('#todos');
+  if (ul.querySelector('.todo')) ul.querySelector('.empty')?.remove();
+  else if (!ul.querySelector('.empty')) ul.innerHTML = '<li class="empty">No matching tasks.</li>';
+}
+
+function removeRow(li) {
+  const next = li.nextElementSibling?.classList.contains('todo') ? li.nextElementSibling
+    : li.previousElementSibling?.classList.contains('todo') ? li.previousElementSibling : null;
+  li.remove();
+  ensureEmptyState();
+  if (next && next.isConnected) (next.querySelector('.edit') || next.querySelector('input[type="checkbox"]'))?.focus();
+  else $('#todoText')?.focus();
+}
+
 function viewRow(li, x) {
-  li.className = 'todo' + (x.completed ? ' done' : '');
-  li.innerHTML = `<span class="grip" title="Drag to reorder" aria-hidden="true">⋮⋮</span><input type="checkbox" ${x.completed ? 'checked' : ''}><div class="body"><span class="text">${esc(x.text)}</span>${x.dueDate ? `<small>Due ${esc(fmtDue(x.dueDate))}</small>` : ''}</div><div class="row-actions"><button type="button" class="edit">Edit</button></div>`;
-  li.querySelector('input').onchange = async e => { x.completed = e.target.checked; await saveTodos(); };
+  const overdue = isOverdue(x);
+  li.className = 'todo' + (x.completed ? ' done' : '') + (overdue ? ' overdue' : '') + (sortDue ? ' no-grip' : '');
+  li.innerHTML = `${sortDue ? '' : '<span class="grip" title="Drag to reorder" aria-hidden="true">⋮⋮</span>'}<input type="checkbox" ${x.completed ? 'checked' : ''} aria-label="${esc(x.text)}"><div class="body"><span class="text">${esc(x.text)}</span>${x.dueDate ? `<small>${overdue ? 'Overdue · ' : 'Due '}${esc(fmtDue(x.dueDate))}</small>` : ''}</div><div class="row-actions"><button type="button" class="edit">Edit</button></div>`;
+  li.querySelector('input').onchange = async e => {
+    x.completed = e.target.checked;
+    const staysVisible = filter === 'all' || (filter === 'done' ? x.completed : !x.completed);
+    if (!staysVisible) {
+      await persistTodos();
+      removeRow(li);
+      return;
+    }
+    await persistTodos();
+    if (sortDue && filter === 'all') {
+      renderTodos();
+      focusTodo(x.id, 'input[type="checkbox"]');
+    } else {
+      const updated = todos.find(t => t.id === x.id) || x;
+      viewRow(li, updated);   // patch this row only; keep focus and scroll
+      li.querySelector('input')?.focus();
+    }
+  };
   const startEdit = () => { editingId = x.id; renderTodos(); const t = $('#todos .edit-text'); t?.focus(); t?.select(); };
   li.querySelector('.edit').onclick = startEdit;
   li.querySelector('.text').ondblclick = startEdit;
-  // drag & drop reorder (only starts from the grip)
+  // drag & drop reorder (only when manual ordering is active and only from the grip)
   const grip = li.querySelector('.grip');
-  grip.onmousedown = () => { li.draggable = true; };
-  li.addEventListener('dragstart', e => { dragId = x.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', x.id); li.classList.add('dragging'); });
-  li.addEventListener('dragend', () => { dragId = null; li.draggable = false; document.querySelectorAll('.dragging,.drop-before,.drop-after').forEach(n => n.classList.remove('dragging', 'drop-before', 'drop-after')); });
-  li.addEventListener('dragover', e => {
-    if (!dragId || dragId === x.id) return;
-    e.preventDefault();
-    const r = li.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
-    li.classList.toggle('drop-after', after); li.classList.toggle('drop-before', !after);
-  });
-  li.addEventListener('dragleave', () => li.classList.remove('drop-before', 'drop-after'));
-  li.addEventListener('drop', e => {
-    if (!dragId) return;
-    e.preventDefault();
-    const r = li.getBoundingClientRect();
-    moveTodo(x.id, e.clientY > r.top + r.height / 2);
-  });
+  if (grip) {
+    grip.onmousedown = () => { li.draggable = true; };
+    li.addEventListener('dragstart', e => { dragId = x.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', x.id); li.classList.add('dragging'); });
+    li.addEventListener('dragend', () => { dragId = null; li.draggable = false; document.querySelectorAll('.dragging,.drop-before,.drop-after').forEach(n => n.classList.remove('dragging', 'drop-before', 'drop-after')); });
+    li.addEventListener('dragover', e => {
+      if (!dragId || dragId === x.id) return;
+      e.preventDefault();
+      const r = li.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+      li.classList.toggle('drop-after', after); li.classList.toggle('drop-before', !after);
+    });
+    li.addEventListener('dragleave', () => li.classList.remove('drop-before', 'drop-after'));
+    li.addEventListener('drop', e => {
+      if (!dragId) return;
+      e.preventDefault();
+      const r = li.getBoundingClientRect();
+      moveTodo(x.id, e.clientY > r.top + r.height / 2);
+    });
+  }
 }
 
 function editRow(li, x) {
-  li.className = 'todo editing';
+  li.className = 'todo editing' + (isOverdue(x) ? ' overdue' : '');
   li.innerHTML = `<input type="checkbox" disabled ${x.completed ? 'checked' : ''}><div class="editor"><input class="edit-text" maxlength="300" value="${esc(x.text)}">${dateFieldHTML('', fmtDue(x.dueDate))}<div class="row-actions"><button type="button" class="delete">Delete</button><button type="button" class="save">Save</button><button type="button" class="secondary cancel">Cancel</button></div></div>`;
   wireDateField(li.querySelector('.datefield'));
   const txt = li.querySelector('.edit-text'), due = li.querySelector('.due');
@@ -136,28 +219,72 @@ function editRow(li, x) {
     const text = txt.value.trim();
     if (!text) { txt.focus(); return; }
     const p = dueOrReport(due); if (!p) return;
+    const id = x.id;
     x.text = text; x.dueDate = p.value; editingId = null;   // empty date field removes the due date
-    await saveTodos();
+    await persistTodos();
+    const updated = todos.find(t => t.id === id) || x;
+    // Editing cannot change completion, but the row may no longer match the filter.
+    if (filter !== 'all' && (filter === 'done' ? !updated.completed : updated.completed)) {
+      removeRow(li);
+      return;
+    }
+    if (sortDue) { renderTodos(); focusTodo(id, '.edit'); }
+    else { viewRow(li, updated); li.querySelector('.edit')?.focus(); }
   };
-  const cancel = () => { editingId = null; renderTodos(); };
-  li.querySelector('.delete').onclick = async () => { todos = todos.filter(t => t.id !== x.id); editingId = null; await saveTodos(); };
+  const cancel = () => { const id = x.id; editingId = null; renderTodos(); focusTodo(id, '.edit'); };
+  li.querySelector('.delete').onclick = async () => {
+    todos = todos.filter(t => t.id !== x.id);
+    editingId = null;
+    await persistTodos();
+    removeRow(li);
+  };
   li.querySelector('.save').onclick = save;
   li.querySelector('.cancel').onclick = cancel;
   li.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); save(); } else if (e.key === 'Escape') { e.stopPropagation(); cancel(); } });
 }
 
 function renderTodos() {
-  const ul = $('#todos'); ul.innerHTML = '';
-  const list = todos.filter(x => filter === 'all' || (filter === 'done' ? x.completed : !x.completed) || x.id === editingId);
-  if (!list.length) { ul.innerHTML = '<li class="empty">No matching tasks.</li>'; return; }
+  const ul = $('#todos');
+  const scrollTop = ul.scrollTop;
+  const active = document.activeElement;
+  const row = active && active.closest ? active.closest('.todo') : null;
+  const focusId = row ? row.dataset.id : null;
+  const focusSel = row && active
+    ? (active.matches('input[type="checkbox"]') ? 'input[type="checkbox"]'
+      : active.classList.contains('edit-text') ? '.edit-text'
+      : active.classList.contains('due') ? '.due'
+      : active.classList.contains('pick') ? '.pick'
+      : active.classList.contains('edit') ? '.edit'
+      : active.classList.contains('delete') ? '.delete'
+      : active.classList.contains('save') ? '.save'
+      : active.classList.contains('cancel') ? '.cancel' : null)
+    : null;
+
+  ul.innerHTML = '';
+  const list = visibleTodos();
+  if (!list.length) { ul.innerHTML = '<li class="empty">No matching tasks.</li>'; ul.scrollTop = scrollTop; return; }
   list.forEach(x => {
     const li = document.createElement('li');
     li.dataset.id = x.id;
     (x.id === editingId ? editRow : viewRow)(li, x);
     ul.appendChild(li);
   });
+  ul.scrollTop = scrollTop;
+  if (focusId) {
+    const target = document.querySelector(`#todos .todo[data-id="${focusId}"]`);
+    const el = focusSel && target ? target.querySelector(focusSel) : null;
+    (el || (focusSel ? null : target))?.focus?.({ preventScroll: true });
+  }
 }
-async function saveTodos() { todos = await window.dashboard.saveTodos(todos); renderTodos(); }
+
+async function persistTodos() {
+  const version = ++todoSaveVersion;
+  const saved = await window.dashboard.saveTodos(todos);
+  // Ignore an older response if a newer save has already started.
+  if (version === todoSaveVersion) todos = saved;
+  return saved;
+}
+async function saveTodos() { await persistTodos(); renderTodos(); }
 
 /* ---------- Settings ---------- */
 const settingsMsg = t => { $('#settingsStatus').textContent = t || ''; };
@@ -298,6 +425,14 @@ document.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-filter]').forEach(x => x.classList.toggle('active', x === b));
   renderTodos();
 });
+$('#sortDue').onclick = e => {
+  sortDue = !sortDue;
+  const b = e.currentTarget;
+  b.setAttribute('aria-pressed', String(sortDue));
+  b.textContent = sortDue ? 'Sort: due date' : 'Sort: manual';
+  b.title = sortDue ? 'Sorted by due date; drag reordering is off' : 'Manual order; drag the grip to reorder';
+  renderTodos();
+};
 (async () => {
   display = await window.dashboard.getDisplay(); applyScale();
   launchers = await window.dashboard.listLaunchers();

@@ -26,10 +26,18 @@ main{display:grid;grid-template-columns:minmax(0,1fr) var(--panel-w);min-height:
 .tile{background:#fff;color:#17233c;border:1px solid #d5dde6;border-radius:.75rem;padding:1rem 1.1rem;text-align:left;
   box-shadow:0 2px 6px #20304012;cursor:pointer;display:flex;flex-direction:column;justify-content:center;gap:.45rem;min-width:0}
 .tile:hover{border-color:#137cbd;transform:translateY(-1px)}
+.tile:disabled{cursor:progress;opacity:.8;transform:none;border-color:#d5dde6}
+.tile.launching{border-color:#d69e2e;background:#fffaf0;box-shadow:0 0 0 3px #d69e2e33}
+.tile.launching:hover{border-color:#d69e2e;transform:none}
+.tile.launching .tile-detail{color:#b7791f;font-weight:600}
 .tile-name{display:block;font-size:1.2rem;font-weight:700;color:#102a43;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile-detail{display:block;color:#52677d;font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .todo-panel{background:#fff;border-left:1px solid #d5dde6;padding:var(--pad);display:flex;flex-direction:column;min-height:0;min-width:0}
+.todo-head{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.todo-head h2{margin:0}
+.sort{font-size:.82rem;padding:.35rem .6rem}
+.sort[aria-pressed="true"]{background:#294f75;color:#fff}
 #todoForm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem;margin:var(--gap) 0}
 #todoText{grid-column:1 / -1}
 #todoText,.due,.edit-text{min-width:0;width:100%;padding:.55rem .65rem;border:1px solid #bac5d1;border-radius:.45rem;background:#fff;color:#17233c}
@@ -38,9 +46,13 @@ main{display:grid;grid-template-columns:minmax(0,1fr) var(--panel-w);min-height:
 .filters .active{background:#294f75;color:#fff}
 #todos{flex:1;min-height:0;overflow:auto;list-style:none;padding:.3rem;margin:calc(var(--gap) - .3rem) -.3rem 0}
 .todo{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:.55rem;padding:.65rem 0;border-bottom:1px solid #e6ebf0;align-items:center}
+.todo.no-grip{grid-template-columns:auto minmax(0,1fr) auto}
 .todo .text{overflow-wrap:anywhere}
 .todo.done .text{text-decoration:line-through;color:#7c8794}
 .todo small{display:block;color:#718096;margin-top:.25rem}
+.todo.overdue{border-left:3px solid #e53e3e;padding-left:.55rem}
+.todo.overdue .text{color:#9b2c2c}
+.todo.overdue small{color:#c53030;font-weight:600}
 
 button{border:0;border-radius:.45rem;padding:.55rem .8rem;cursor:pointer;background:#1677b8;color:#fff}
 .secondary{background:#e8eef5;color:#294056}

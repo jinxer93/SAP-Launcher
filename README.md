@@ -41,3 +41,9 @@ Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPA
 - If a file is damaged, it is copied to `*.corrupt-<timestamp>` and the last good backup (or bundled defaults) is restored automatically. The app explains what happened at startup.
 - A file that cannot be read (for example because it is locked) is left untouched rather than overwritten.
 - A startup failure that cannot be recovered now shows an error dialog instead of failing silently.
+
+## UI updates
+- Launcher tiles show a **Launching…** state and ignore repeat clicks/Enter until the launch resolves.
+- To-do rows update in place after a toggle or edit, so keyboard focus and list scroll stay put.
+- Overdue tasks are highlighted with a red marker and an **Overdue · date** label.
+- The to-do panel has an optional **Sort: due date** toggle. Manual order remains the default so drag reordering still works; drag handles are hidden while due-date sorting is active.
