@@ -117,12 +117,12 @@ button:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .row-tools{display:flex;align-items:center;gap:.35rem;margin-bottom:.5rem}
 .row-tools .grip{cursor:grab}
 .row-tools button{padding:.25rem .5rem;font-size:.85rem}
-.row-tools .check{margin-left:auto}
-.row-tools .check input[type="checkbox"]{width:19.5px;height:19.5px;margin:0;accent-color:#1677b8;cursor:pointer}
 .tile-card .grid{align-items:end}
-.tile-card .actions{align-self:center}
+.tile-card .actions{align-self:end}
 .tile-actions{display:flex;align-items:center;justify-content:flex-end;gap:.4rem;min-width:0}
-.tile-actions button{padding:.4rem .6rem;font-size:.9rem;line-height:1.2;white-space:nowrap}
+.tile-actions .check{white-space:nowrap}
+.tile-actions .check input[type="checkbox"]{width:19.5px;height:19.5px;margin:0;accent-color:#1677b8;cursor:pointer}
+.tile-actions button{padding:.4rem .6rem;font-size:1rem;line-height:normal;white-space:nowrap}
 .tile-actions .delete{background:#fdecec;color:#9b2c2c;padding:.4rem .6rem}
 .tile-actions .delete:hover{background:#fbd5d5}
 .tile-card.dragging{opacity:.5}
@@ -135,6 +135,7 @@ button:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .cred-field{flex:0 0 var(--cred-field-w)}
 .cred-password{flex-basis:calc(var(--cred-field-w)*var(--cred-ratio))}
 .cred-actions{flex:1 1 auto;gap:.5rem}
+.cred-actions .credSave{padding:.4rem .6rem}
 .credRemove{background:#fdecec;color:#9b2c2c;padding:.4rem .6rem}
 .credRemove:hover{background:#fbd5d5}
 

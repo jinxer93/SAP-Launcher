@@ -465,16 +465,15 @@ function drawTiles() {
       `<div class="row-tools"><span class="grip" title="Drag to reorder" aria-hidden="true">⋮⋮</span>` +
         `<button type="button" class="secondary up" title="Move up" aria-label="Move ${esc(x.label)} up" ${i === 0 ? 'disabled' : ''}>↑</button>` +
         `<button type="button" class="secondary down" title="Move down" aria-label="Move ${esc(x.label)} down" ${i === count - 1 ? 'disabled' : ''}>↓</button>` +
-        `<label class="check"><input data-k="enabled" type="checkbox" ${x.enabled ? 'checked' : ''}> Enabled</label>` +
       `</div><div class="grid">` +
         field('s4', 'Name', `<input data-k="label" value="${esc(x.label)}" placeholder="Tile name" maxlength="40">`) +
         field('s2', 'System', `<input data-k="system" value="${esc(x.system)}" placeholder="RP1" maxlength="10">`) +
         field('s2', 'Client', `<input data-k="client" value="${esc(x.client)}" placeholder="500" maxlength="3">`) +
         field('s2', 'Accent', `<select data-k="accent">${accentSelect(accentOf(x))}</select>`) +
         field('s2', 'Credential', `<select data-k="credentialId">${credentialOptions(x.credentialId)}</select>`) +
-        field('s5', 'Transaction', `<input data-k="transaction" value="${esc(x.transaction || '')}" placeholder="Optional T-code">`) +
-        field('s5', 'GUI parameters', `<input data-k="guiParm" value="${esc(x.guiParm || '')}" placeholder="/H/10.0.0.1/S/3201">`) +
-        `<div class="actions s2"><div class="tile-actions"><button type="button" class="secondary dup">Duplicate</button><button type="button" class="delete" ${confirming ? 'disabled' : ''}>Remove</button></div></div>` +
+        field('s4', 'Transaction', `<input data-k="transaction" value="${esc(x.transaction || '')}" placeholder="Optional T-code">`) +
+        field('s4', 'GUI parameters', `<input data-k="guiParm" value="${esc(x.guiParm || '')}" placeholder="/H/10.0.0.1/S/3201">`) +
+        `<div class="actions s4"><div class="tile-actions"><label class="check"><input data-k="enabled" type="checkbox" ${x.enabled ? 'checked' : ''}> Enabled</label><button type="button" class="secondary dup">Duplicate</button><button type="button" class="delete" ${confirming ? 'disabled' : ''}>Remove</button></div></div>` +
       `</div>` +
       (confirming ? `<div class="confirm-bar"><span>Remove “${esc(x.label)}”?</span><button type="button" class="secondary cancel-remove">Cancel</button><button type="button" class="danger confirm-remove">Remove</button></div>` : '');
     // The accent line at the top of the box updates as the accent changes.
