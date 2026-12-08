@@ -49,6 +49,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) var(--panel-w);min-height:
 .sort[aria-pressed="true"]{background:#294f75;color:#fff}
 #todoForm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem;margin:var(--gap) 0}
 #todoText{grid-column:1 / -1}
+#todoForm.is-empty .datefield,
+#todoForm.is-empty #todoAdd{display:none}
 #todoText,.due,.edit-text{min-width:0;width:100%;padding:.55rem .65rem;border:1px solid #bac5d1;border-radius:.45rem;background:#fff;color:#17233c}
 .filters{display:flex;flex-wrap:wrap;gap:.4rem}
 .filters button{background:#e8eef5;color:#294056}

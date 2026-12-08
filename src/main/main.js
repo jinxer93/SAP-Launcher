@@ -51,7 +51,14 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 
 // Tiles sent to the renderer never include GUI parameters or credential references.
-const publicTiles = () => config.launchers.filter(x => x.enabled).sort((a, b) => a.order - b.order).map(({ guiParm, credentialId, ...x }) => x);
+// The credential label is public, so include it for the tile subtitle.
+const publicTiles = () => {
+  const labels = new Map(credentials.list().map(c => [c.id, c.label]));
+  return config.launchers
+    .filter(x => x.enabled)
+    .sort((a, b) => a.order - b.order)
+    .map(({ guiParm, credentialId, ...x }) => ({ ...x, credentialLabel: credentialId ? labels.get(credentialId) || null : null }));
+};
 
 // Validate the configured executable up front so Settings can report a bad path
 // instead of the first launch failing.

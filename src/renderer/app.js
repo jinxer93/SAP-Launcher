@@ -42,7 +42,7 @@ function applyScale() {
 window.addEventListener('resize', applyScale);
 
 /* ---------- Launchers ---------- */
-const tileDetail = x => `${x.system}${x.transaction ? ' / ' + x.transaction : ' / Logon'}`;
+const tileDetail = x => `${x.credentialLabel || x.system}${x.transaction ? ' / ' + x.transaction : ' / Logon'}`;
 
 function setLaunching(id, on) {
   const tile = document.querySelector(`.tile[data-id="${id}"]`);
@@ -73,7 +73,7 @@ async function launchTile(x) {
 function renderLaunchers() {
   const q = $('#search').value.toLowerCase(), box = $('#tiles');
   box.innerHTML = '';
-  launchers.filter(x => [x.label, x.system, x.client, x.group, x.transaction].join(' ').toLowerCase().includes(q)).forEach(x => {
+  launchers.filter(x => [x.label, x.system, x.client, x.group, x.transaction, x.credentialLabel].join(' ').toLowerCase().includes(q)).forEach(x => {
     const b = document.createElement('button');
     const busy = launching.has(x.id);
     b.type = 'button'; b.className = `tile accent-${accentOf(x)}` + (busy ? ' launching' : '');
@@ -326,7 +326,7 @@ function updateTodoFoot() {
   const foot = $('#todoFoot');
   if (!foot) return;
   const done = todos.filter(t => t.completed).length;
-  if (!done) {
+  if (!done || filter === 'open') {
     confirmingClear = false;
     foot.innerHTML = '';
     return;
@@ -635,6 +635,7 @@ function drawCredentials() {
         c.savedLabel = c.label; c.savedUserId = c.userId;
         rebaseCredential(c);
         drawCredentials(); drawTiles();
+        launchers = await window.dashboard.listLaunchers(); renderLaunchers();
         settingsMsg(`Stored credential "${c.label}" saved`, 'ok', 4000);
       } catch (e) { settingsMsg(errText(e), 'err', 8000); }
     };
@@ -662,6 +663,7 @@ function drawCredentials() {
           settingsData.credentials = settingsData.credentials.filter(z => z !== c);
           confirmingCredId = null;
           drawCredentials(); drawTiles();
+          launchers = await window.dashboard.listLaunchers(); renderLaunchers();
         } catch (e) {
           confirmBtn.disabled = cancelBtn.disabled = false;
           settingsMsg(errText(e), 'err', 8000);
@@ -827,12 +829,16 @@ $('#search').addEventListener('keydown', e => {
 });
 $('#todoDateSlot').outerHTML = dateFieldHTML('todoDate', '');
 wireDateField($('#todoForm .datefield'));
+const syncTodoForm = () => $('#todoForm').classList.toggle('is-empty', !$('#todoText').value.trim());
+$('#todoText').addEventListener('input', syncTodoForm);
+syncTodoForm();
 $('#todoForm').onsubmit = async e => {
   e.preventDefault();
   const text = $('#todoText').value.trim(); if (!text) return;
   const p = dueOrReport($('#todoDate')); if (!p) return;
   todos.push({ id: crypto.randomUUID(), text, completed: false, dueDate: p.value });
   $('#todoText').value = ''; $('#todoDate').value = '';
+  syncTodoForm();
   await saveTodos();
   $('#todoText').focus();
 };

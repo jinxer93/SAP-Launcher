@@ -23,7 +23,7 @@ Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPA
 
 
 ## Version 0.3
-- Each tile shows its **Name** as the heading, with System / Client / Transaction beneath it.
+- Each tile shows its **Name** as the heading; beneath it the tile's credential label (or its system when no credential is linked) and the Transaction (or "Logon").
 - Settings uses a labelled, responsive grid with wide inputs; rows wrap instead of compressing.
 - **Stored credentials**: any number of records (Label, User ID, Password). Each tile picks one from a dropdown; tiles store the stable credential ID, not the label. Passwords are encrypted with Windows DPAPI (Electron safeStorage) and are never sent back to the UI. Leave Password empty when updating to keep the current one.
 - **Resolution-aware layout**: Settings > General has Screen width, Screen height and optional UI scale (%). Everything is sized in rem; the root size = 16px x min(live window, configured screen / Windows display scale) / 1600x900 reference x UI scale. The home screen is fixed to the viewport (no page scrolling); only the tile area and task list scroll internally.
