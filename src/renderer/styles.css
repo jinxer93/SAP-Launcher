@@ -80,7 +80,7 @@ dialog::backdrop{background:#0b172880}
 .dialog-head h2{margin:0}
 .dialog-actions{display:flex;align-items:center;gap:.6rem;margin-left:auto}
 .dialog-actions[hidden]{display:none}
-#settingsConfirm{margin:0;padding:.35rem .55rem;flex:1 1 auto}
+#settingsConfirm{margin:0;padding:.278rem .278rem;flex:1 1 auto}
 #settingsStatus{margin:0;padding:0 1.5rem;font-size:.9rem}
 #settingsStatus:empty{display:none}
 .dialog-body{flex:1;min-height:0;overflow:auto;padding:.25rem 1.5rem 1rem;display:flex;flex-direction:column;gap:1.1rem}
@@ -110,7 +110,7 @@ button:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .notice{display:flex;align-items:center;gap:.6rem;margin:.5rem 0;padding:.5rem .7rem;border:1px solid #d69e2e;border-radius:.5rem;background:#fffaf0;color:#744210;font-size:.9rem}
 .notice[hidden]{display:none}
 .notice .undo{margin-left:auto;background:#fff;color:#744210;border:1px solid #d69e2e;padding:.3rem .55rem}
-.confirm-bar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-top:.6rem;padding:.45rem .6rem;border:1px solid #e53e3e66;border-radius:.5rem;background:#fff5f5;color:#742a2a;font-size:.88rem}
+.confirm-bar{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;margin-top:.6rem;padding:.6rem .6rem;border:1px solid #e53e3e66;border-radius:.5rem;background:#fff5f5;color:#742a2a;font-size:.88rem}
 .confirm-bar[hidden]{display:none}
 .confirm-bar span{flex:1;min-width:8rem}
 .confirm-bar button{padding:.35rem .6rem;font-size:.85rem}
