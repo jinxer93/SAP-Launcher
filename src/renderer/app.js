@@ -185,7 +185,7 @@ function focusTodo(id, sel = '.edit') {
 function ensureEmptyState() {
   const ul = $('#todos');
   if (ul.querySelector('.todo')) ul.querySelector('.empty')?.remove();
-  else if (!ul.querySelector('.empty')) ul.innerHTML = '<li class="empty">No matching tasks.</li>';
+  else if (!ul.querySelector('.empty')) ul.innerHTML = '<li class="empty">Nothing to see here.</li>';
 }
 
 function removeRow(li) {
@@ -303,7 +303,7 @@ function renderTodos() {
   ul.innerHTML = '';
   const list = visibleTodos();
   if (!list.length) {
-    ul.innerHTML = '<li class="empty">No matching tasks.</li>';
+    ul.innerHTML = '<li class="empty">Nothing to see here.</li>';
     ul.scrollTop = scrollTop;
     updateTodoFoot();
     return;
