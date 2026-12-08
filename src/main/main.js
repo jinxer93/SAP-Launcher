@@ -4,6 +4,9 @@ const { spawn } = require('child_process');
 const { LocalJsonStorage } = require('./storage/local-json-adapter');
 const configs = require('./config-service');
 const credentials = require('./credential-service');
+const scheduleStore = require('./schedule-service');
+const { sweep } = require('./scheduler');
+const { isoOf } = require('../shared/schedule-date');
 let win, config, store;
 
 function createWindow() {
@@ -28,7 +31,13 @@ app.whenReady().then(() => {
     const todoWarning = store.takeWarning();
     if (todoWarning) warnings.push(todoWarning);
 
+    scheduleStore.load();
+    const scheduleWarning = scheduleStore.takeWarning();
+    if (scheduleWarning) warnings.push(scheduleWarning);
+
+    runSweep();
     createWindow();
+    setInterval(runSweep, 10 * 60 * 1000);
   } catch (err) {
     dialog.showErrorBox('SAP Launcher could not start', String(err && err.message ? err.message : err));
     app.quit();
@@ -49,6 +58,44 @@ app.whenReady().then(() => {
   }
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+
+// Recurring tasks -----------------------------------------------------------------
+// The scheduler adds one instance for the latest due occurrence of each enabled
+// schedule. The renderer is told immediately so its in-memory to-do array stays
+// in step with the main process.
+function notifyTodos(added = []) {
+  if (!win || win.isDestroyed()) return;
+  win.webContents.send('todos:changed', { items: store.read().items, added: added.map(x => x.text) });
+}
+
+function runSweep() {
+  if (!store) return;
+  let result;
+  try {
+    result = sweep({
+      schedules: scheduleStore.list(),
+      items: store.read().items,
+      lastTriggered: scheduleStore.state(),
+      today: isoOf(new Date())
+    });
+  } catch (e) {
+    console.error('Scheduled-task check failed:', e);
+    return;
+  }
+  if (result.added.length) {
+    try {
+      store.save(result.items);
+      scheduleStore.markTriggered(result.lastTriggered);
+    } catch (e) {
+      console.error('Could not save a scheduled task:', e);
+      return;
+    }
+    notifyTodos(result.added);
+  } else if (result.advanced) {
+    try { scheduleStore.markTriggered(result.lastTriggered); }
+    catch (e) { console.error('Could not save scheduled-task state:', e); }
+  }
+}
 
 // Tiles sent to the renderer never include GUI parameters or credential references.
 // The credential label is public, so include it for the tile subtitle.
@@ -84,7 +131,7 @@ ipcMain.handle('sap:pickPath', async () => {
 
 ipcMain.handle('launchers:list', () => publicTiles());
 ipcMain.handle('display:get', () => config.display);
-ipcMain.handle('settings:get', () => ({ sapshcutPath: config.sapshcutPath, display: config.display, launchers: config.launchers, credentials: credentials.list() }));
+ipcMain.handle('settings:get', () => ({ sapshcutPath: config.sapshcutPath, display: config.display, launchers: config.launchers, credentials: credentials.list(), schedules: scheduleStore.list() }));
 ipcMain.handle('settings:save', (_e, d) => {
   const known = new Set(credentials.list().map(c => c.id));
   for (const x of d.launchers || []) {
@@ -92,8 +139,30 @@ ipcMain.handle('settings:save', (_e, d) => {
   }
   const pathCheck = checkSapPath(d.sapshcutPath);
   if (!pathCheck.ok) throw new Error(`SAP shortcut path: ${pathCheck.message}`);
+  // Validate schedules before writing anything so a bad row cannot leave a
+  // half-saved Settings dialog.
+  const scheduleInput = Array.isArray(d.schedules) ? scheduleStore.cleanInput(d.schedules) : null;
   config = configs.save({ schemaVersion: 2, sapshcutPath: String(d.sapshcutPath || '').trim(), display: d.display, launchers: d.launchers });
-  return { display: config.display };
+  let todosChanged = false;
+  if (scheduleInput) {
+    const saved = scheduleStore.saveSchedules(scheduleInput);
+    const byId = new Map(saved.schedules.map(s => [s.id, s]));
+    const next = [];
+    for (const item of store.read().items) {
+      if (item.scheduleId && !item.completed) {
+        // Removing a schedule drops its pending instance; completed history stays.
+        if (!byId.has(item.scheduleId)) { todosChanged = true; continue; }
+        const s = byId.get(item.scheduleId);
+        // Keep the visible pending task in step with a renamed schedule.
+        if (item.text !== s.text) { todosChanged = true; next.push({ ...item, text: s.text }); continue; }
+      }
+      next.push(item);
+    }
+    if (todosChanged) store.save(next);
+  }
+  runSweep();
+  if (todosChanged) notifyTodos();
+  return { display: config.display, todos: store.read().items };
 });
 ipcMain.handle('credentials:list', () => credentials.list());
 ipcMain.handle('credentials:save', (_e, d) => { credentials.save(d); return credentials.list(); });
@@ -123,5 +192,5 @@ ipcMain.handle('sap:launch', async (_e, req) => {
     });
   } finally { c.username = ''; c.password = ''; args.fill(''); }
 });
-ipcMain.handle('todos:list', () => store.read().items);
+ipcMain.handle('todos:list', () => { runSweep(); return store.read().items; });
 ipcMain.handle('todos:save', (_e, items) => store.save(items));

@@ -27,7 +27,7 @@ Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPA
 - Settings uses a labelled, responsive grid with wide inputs; rows wrap instead of compressing.
 - **Stored credentials**: any number of records (Label, User ID, Password). Each tile picks one from a dropdown; tiles store the stable credential ID, not the label. Passwords are encrypted with Windows DPAPI (Electron safeStorage) and are never sent back to the UI. Leave Password empty when updating to keep the current one.
 - **Resolution-aware layout**: Settings > General has Screen width, Screen height and optional UI scale (%). Everything is sized in rem; the root size = 16px x min(live window, configured screen / Windows display scale) / 1600x900 reference x UI scale. The home screen is fixed to the viewport (no page scrolling); only the tile area and task list scroll internally.
-- To-do form uses a grid: task field on its own row, date and Add button beneath, so Add is always visible.
+- To-do form uses a grid: task field on its own row; the date and Add button appear once the task field has text.
 - Upgrading from 0.2: existing "SYSTEM-CLIENT" credentials are converted automatically (label = old key) and tiles are linked to them. Backups are kept as `*.v1.bak` in the app data folder.
 
 ## Version 0.4
@@ -36,8 +36,16 @@ Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPA
 - Filters are Pending, Completed, All, starting on Pending.
 - Window starts maximized; the first launcher tile is focused so Enter launches it.
 
+## Version 0.5
+- **Scheduled Tasks** live in Settings after Launcher Tiles: give a task a name, a start date, and a repeat interval of N days, weeks, months or years.
+- When an occurrence is due, the scheduler inserts it at the top of the To-do list with a ↻ **Repeats** tag. Ticking completes only that occurrence; the schedule keeps running and the next instance appears when its date arrives.
+- A fixed start date anchors the cadence, so completing a task late does not shift future occurrences. Month-end dates clamp safely (31 Jan → 28/29 Feb → 31 Mar).
+- If the app was closed across several intervals, only the most recent missed occurrence is created, as one overdue task rather than a backlog.
+- Removing a scheduled task deletes its pending instance and watermark; completed history remains until Clear completed and is never recreated.
+- Byte-for-byte, a triggered task is a normal to-do instance: it can be edited, completed, or deleted without affecting its schedule.
+
 ## Data safety
-- `launchers.json`, `credentials.enc.json` and `todos.json` keep a `.bak` copy of the last valid version.
+- `launchers.json`, `credentials.enc.json`, `schedules.json` and `todos.json` keep a `.bak` copy of the last valid version.
 - If a file is damaged, it is copied to `*.corrupt-<timestamp>` and the last good backup (or bundled defaults) is restored automatically. The app explains what happened at startup.
 - A file that cannot be read (for example because it is locked) is left untouched rather than overwritten.
 - A startup failure that cannot be recovered now shows an error dialog instead of failing silently.
@@ -54,6 +62,6 @@ Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPA
 - Credential rows can show/hide the password, flag unsaved changes, and list the tiles that use a credential before it is removed.
 - Destructive actions (remove tile, remove credential, clear completed, discard settings) use inline confirmation instead of blocking dialogs.
 - To-do grips are keyboard-focusable; press ↑/↓ on a grip to reorder that task. The date-picker button is also in the tab order.
-- **Clear completed** appears at the bottom of the To-do panel whenever completed tasks exist.
+- **Clear completed** appears at the bottom of the To-do panel on the All and Completed filters whenever completed tasks exist; it stays hidden on Pending.
 - Closing Settings with unsaved changes asks for confirmation; Cancel discards local edits.
 - The SAP path has a **Browse…** picker and an inline check that the chosen file is `sapshcut.exe`.

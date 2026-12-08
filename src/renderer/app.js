@@ -2,6 +2,7 @@ let launchers = [], todos = [], filter = 'open', settingsData, sortDue = false;
 let display = { screenWidth: null, screenHeight: null, uiScale: 100 };
 const $ = s => document.querySelector(s), status = $('#status'), launching = new Set();
 const esc = v => String(v ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
+const SD = window.ScheduleDate;
 
 let statusTimer;
 function setStatus(text, kind = '', clearMs = 0) {
@@ -199,7 +200,7 @@ function removeRow(li) {
 function viewRow(li, x) {
   const overdue = isOverdue(x);
   li.className = 'todo' + (x.completed ? ' done' : '') + (overdue ? ' overdue' : '') + (sortDue ? ' no-grip' : '');
-  li.innerHTML = `${sortDue ? '' : '<button type="button" class="grip" title="Drag, or press ↑/↓ to reorder" aria-label="Reorder task">⋮⋮</button>'}<input type="checkbox" ${x.completed ? 'checked' : ''} aria-label="${esc(x.text)}"><div class="body"><span class="text">${esc(x.text)}</span>${x.dueDate ? `<small>${overdue ? 'Overdue · ' : 'Due '}${esc(fmtDue(x.dueDate))}</small>` : ''}</div><div class="row-actions"><button type="button" class="edit">Edit</button></div>`;
+  li.innerHTML = `${sortDue ? '' : '<button type="button" class="grip" title="Drag, or press ↑/↓ to reorder" aria-label="Reorder task">⋮⋮</button>'}<input type="checkbox" ${x.completed ? 'checked' : ''} aria-label="${esc(x.text)}"><div class="body"><span class="text">${esc(x.text)}</span>${x.scheduleId ? '<span class="repeat-tag" title="Repeating task">↻ Repeats</span>' : ''}${x.dueDate ? `<small>${overdue ? 'Overdue · ' : 'Due '}${esc(fmtDue(x.dueDate))}</small>` : ''}</div><div class="row-actions"><button type="button" class="edit">Edit</button></div>`;
   li.querySelector('input').onchange = async e => {
     x.completed = e.target.checked;
     const staysVisible = filter === 'all' || (filter === 'done' ? x.completed : !x.completed);
@@ -368,8 +369,8 @@ async function saveTodos() { await persistTodos(); renderTodos(); }
 
 /* ---------- Settings ---------- */
 let settingsTimer, sapCheckTimer, tileDragId = null, tileUndo = null, undoTimer = null, savingSettings = false;
-let confirmingTileId = null, confirmingCredId = null, confirmingClose = false;
-let baseConfig = '', baseCredentials = '';
+let confirmingTileId = null, confirmingCredId = null, confirmingScheduleId = null, confirmingClose = false;
+let baseConfig = '', baseCredentials = '', baseSchedules = '';
 const settingsMsg = (t, kind = '', clearMs = 0) => {
   clearTimeout(settingsTimer);
   const el = $('#settingsStatus');
@@ -393,8 +394,11 @@ const configSnapshot = () => JSON.stringify({
 const credsSnapshot = () => JSON.stringify(settingsData.credentials
   .map(c => ({ id: c.id, label: c.label, userId: c.userId, password: c.password }))
   .sort((a, b) => a.id.localeCompare(b.id)));
-const settingsDirty = () => Boolean(baseConfig) && (configSnapshot() !== baseConfig || credsSnapshot() !== baseCredentials);
-function rebaseAll() { baseConfig = configSnapshot(); baseCredentials = credsSnapshot(); }
+const schedulesSnapshot = () => JSON.stringify((settingsData.schedules || [])
+  .map(s => ({ id: s.id, text: s.text, every: Number(s.every) || 0, unit: s.unit, startDate: s.startDate, enabled: Boolean(s.enabled) }))
+  .sort((a, b) => a.id.localeCompare(b.id)));
+const settingsDirty = () => Boolean(baseConfig) && (configSnapshot() !== baseConfig || credsSnapshot() !== baseCredentials || schedulesSnapshot() !== baseSchedules);
+function rebaseAll() { baseConfig = configSnapshot(); baseCredentials = credsSnapshot(); baseSchedules = schedulesSnapshot(); }
 function rebaseCredential(c) {
   const base = JSON.parse(baseCredentials || '[]');
   const entry = { id: c.id, label: c.label, userId: c.userId, password: '' };
@@ -420,6 +424,7 @@ function drawSettings() {
   $('#uiScale').value = d.uiScale ?? 100;
   drawTiles();
   drawCredentials();
+  drawSchedules();
 }
 
 function credentialOptions(selected) {
@@ -675,6 +680,78 @@ function drawCredentials() {
   if (!settingsData.credentials.length) box.innerHTML = '<p class="hint">No stored credentials yet. Use Add credential.</p>';
 }
 
+function scheduleHint(s) {
+  if (s.enabled === false) return 'Paused';
+  if (!SD.isIsoDate(s.startDate) || !(Number(s.every) >= 1)) return 'Enter a start date and interval.';
+  const next = SD.nextOccurrence({ ...s, every: Number(s.every) }, SD.isoOf(new Date()));
+  return next ? `Next: ${fmtDue(next)}` : '';
+}
+
+function drawSchedules() {
+  const box = $('#scheduleEditor');
+  if (!box) return;
+  box.innerHTML = '';
+  if (confirmingScheduleId && !settingsData.schedules.some(s => s.id === confirmingScheduleId)) confirmingScheduleId = null;
+  settingsData.schedules.forEach(s => {
+    const row = document.createElement('div');
+    row.className = 'row-card schedule-card';
+    row.dataset.scheduleId = s.id;
+    const confirming = confirmingScheduleId === s.id;
+    row.innerHTML =
+      `<div class="grid">` +
+        field('s4', 'Task', `<input data-k="text" value="${esc(s.text)}" placeholder="Task to repeat" maxlength="300">`) +
+        field('s2', 'Every', `<input data-k="every" type="number" min="1" max="999" step="1" value="${esc(s.every ?? 1)}">`) +
+        field('s2', 'Unit', `<select data-k="unit">${SD.UNITS.map(u => `<option value="${u}" ${u === s.unit ? 'selected' : ''}>${u}</option>`).join('')}</select>`) +
+        field('s2', 'Starts', dateFieldHTML(`schedule-start-${s.id}`, fmtDue(s.startDate))) +
+        `<div class="actions s2"><div class="schedule-actions"><label class="check"><input data-k="enabled" type="checkbox" ${s.enabled ? 'checked' : ''}> Enabled</label><button type="button" class="delete" ${confirming ? 'disabled' : ''}>Remove</button></div></div>` +
+      `</div>` +
+      `<div class="schedule-foot"><small class="schedule-next"></small></div>` +
+      (confirming ? `<div class="confirm-bar"><span>Remove scheduled task “${esc(s.text || 'Untitled')}”? Pending instances are removed; completed history is kept.</span><button type="button" class="secondary cancel-schedule">Cancel</button><button type="button" class="danger confirm-schedule">Remove</button></div>` : '');
+    const hint = row.querySelector('.schedule-next');
+    const refreshHint = () => { hint.textContent = scheduleHint(s); };
+    refreshHint();
+    const startWrap = row.querySelector('.datefield');
+    wireDateField(startWrap);
+    const startText = startWrap.querySelector('.due');
+    const syncStart = () => {
+      const p = parseDue(startText.value);
+      s.startDate = p.value || '';
+      refreshHint();
+    };
+    startText.addEventListener('input', syncStart);
+    startWrap.querySelector('.native').addEventListener('change', () => setTimeout(syncStart, 0));
+    row.querySelectorAll('[data-k]').forEach(el => {
+      const k = el.dataset.k;
+      const handler = () => {
+        if (el.type === 'checkbox') s[k] = el.checked;
+        else if (k === 'every') s.every = el.value === '' ? '' : Math.round(Number(el.value));
+        else s[k] = el.value;
+        refreshHint();
+      };
+      el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', handler);
+    });
+    row.querySelector('.delete').onclick = () => {
+      confirmingScheduleId = s.id;
+      drawSchedules();
+      document.querySelector(`#scheduleEditor .schedule-card[data-schedule-id="${s.id}"] .confirm-schedule`)?.focus();
+    };
+    if (confirming) {
+      row.querySelector('.cancel-schedule').onclick = () => {
+        confirmingScheduleId = null;
+        drawSchedules();
+        document.querySelector(`#scheduleEditor .schedule-card[data-schedule-id="${s.id}"] .delete`)?.focus();
+      };
+      row.querySelector('.confirm-schedule').onclick = () => {
+        settingsData.schedules = settingsData.schedules.filter(z => z !== s);
+        confirmingScheduleId = null;
+        drawSchedules();
+      };
+    }
+    box.appendChild(row);
+  });
+  if (!settingsData.schedules.length) box.innerHTML = '<p class="hint">No scheduled tasks yet. Use Add scheduled task.</p>';
+}
+
 async function checkSapPath() {
   const p = $('#sapPath').value.trim(), el = $('#sapPathCheck');
   if (!p) { el.textContent = ''; el.className = 'sap-check'; return; }
@@ -705,7 +782,7 @@ function showCloseConfirm() {
   bar.querySelector('.keep-editing').focus();
 }
 function doCloseSettings() {
-  baseConfig = ''; baseCredentials = '';
+  baseConfig = ''; baseCredentials = ''; baseSchedules = '';
   confirmingClose = false;
   hideCloseConfirm();
   $('#settings').close();
@@ -720,10 +797,14 @@ function closeSettings() {
 
 $('#openSettings').onclick = async () => {
   const s = await window.dashboard.getSettings();
-  settingsData = { ...s, credentials: s.credentials.map(c => ({ ...c, password: '', saved: true, savedLabel: c.label, savedUserId: c.userId })) };
+  settingsData = {
+    ...s,
+    credentials: s.credentials.map(c => ({ ...c, password: '', saved: true, savedLabel: c.label, savedUserId: c.userId })),
+    schedules: (s.schedules || []).map(x => ({ ...x, every: Number(x.every) || 1 }))
+  };
   settingsMsg('');
   clearTileUndo();
-  confirmingTileId = null; confirmingCredId = null; confirmingClose = false;
+  confirmingTileId = null; confirmingCredId = null; confirmingScheduleId = null; confirmingClose = false;
   hideCloseConfirm();
   drawSettings();
   rebaseAll();
@@ -740,6 +821,19 @@ $('#addTile').onclick = () => {
 $('#addCredential').onclick = () => {
   settingsData.credentials.push({ id: `cred-${crypto.randomUUID().slice(0, 8)}`, label: '', userId: '', password: '', saved: false, savedLabel: '', savedUserId: '' });
   drawCredentials();
+};
+$('#addSchedule').onclick = () => {
+  settingsData.schedules.push({
+    id: `sch-${crypto.randomUUID().slice(0, 8)}`,
+    text: '',
+    every: 1,
+    unit: 'weeks',
+    startDate: SD.isoOf(new Date()),
+    enabled: true
+  });
+  drawSchedules();
+  const input = document.querySelector('#scheduleEditor .schedule-card:last-child [data-k="text"]');
+  input?.focus(); input?.select();
 };
 $('#detectScreen').onclick = () => {
   const dpr = window.devicePixelRatio || 1;
@@ -760,6 +854,21 @@ $('#settingsForm').onsubmit = async e => {
     x.transaction = (x.transaction || '').trim() || null;
     x.accent = accentOf(x);
   });
+  settingsData.schedules.forEach(s => {
+    s.text = (s.text || '').trim();
+    s.every = Math.round(Number(s.every));
+    s.enabled = Boolean(s.enabled);
+  });
+  const badSchedule = settingsData.schedules.find(s =>
+    !s.text || !Number.isInteger(s.every) || s.every < 1 || s.every > 999 ||
+    !SD.UNITS.includes(s.unit) || !SD.isIsoDate(s.startDate));
+  if (badSchedule) {
+    settingsMsg('Each scheduled task needs a name, a whole-number interval from 1 to 999, and a valid start date.', 'err', 0);
+    const card = document.querySelector(`#scheduleEditor .schedule-card[data-schedule-id="${badSchedule.id}"]`);
+    const target = card?.querySelector(!badSchedule.text ? '[data-k="text"]' : !SD.isIsoDate(badSchedule.startDate) ? '.due' : '[data-k="every"]');
+    target?.focus();
+    return;
+  }
   savingSettings = true;
   const saveBtn = $('#saveSettings'); saveBtn.disabled = true;
   let credsSaved = false;
@@ -785,8 +894,9 @@ $('#settingsForm').onsubmit = async e => {
     const { credentials, ...config } = settingsData;
     const res = await window.dashboard.saveSettings(config);
     display = res.display; applyScale();
+    if (Array.isArray(res.todos)) { todos = res.todos; renderTodos(); }
     launchers = await window.dashboard.listLaunchers(); renderLaunchers();
-    baseConfig = ''; baseCredentials = '';
+    baseConfig = ''; baseCredentials = ''; baseSchedules = '';
     $('#settings').close();
     setStatus('Settings saved', 'ok', 4000);
   } catch (err) {
@@ -815,8 +925,8 @@ $('#browseSapPath').onclick = async () => {
 
 /* ---------- Wiring ---------- */
 $('#settings').addEventListener('close', () => {
-  baseConfig = ''; baseCredentials = '';
-  confirmingTileId = null; confirmingCredId = null; confirmingClose = false;
+  baseConfig = ''; baseCredentials = ''; baseSchedules = '';
+  confirmingTileId = null; confirmingCredId = null; confirmingScheduleId = null; confirmingClose = false;
   hideCloseConfirm();
   $('#tiles .tile')?.focus();
 });
@@ -855,6 +965,17 @@ $('#sortDue').onclick = e => {
   b.title = sortDue ? 'Sorted by due date; drag reordering is off' : 'Manual order; drag the grip to reorder';
   renderTodos();
 };
+window.dashboard.onTodosChanged?.(payload => {
+  if (!payload) return;
+  if (Array.isArray(payload.items)) {
+    todos = payload.items;
+    renderTodos();
+  }
+  const added = payload.added || [];
+  if (added.length) {
+    setStatus(added.length === 1 ? `Scheduled task added: ${added[0]}` : `${added.length} scheduled tasks added`, 'ok', 4000);
+  }
+});
 (async () => {
   display = await window.dashboard.getDisplay(); applyScale();
   launchers = await window.dashboard.listLaunchers();

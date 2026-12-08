@@ -61,6 +61,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) var(--panel-w);min-height:
 .todo .text{overflow-wrap:anywhere}
 .todo.done .text{text-decoration:line-through;color:#7c8794}
 .todo small{display:block;color:#718096;margin-top:.25rem}
+.repeat-tag{display:inline-block;margin-left:.5rem;padding:.1rem .45rem;border-radius:999px;background:#e8f0fb;color:#1d4e7a;font-size:.72rem;font-weight:600;vertical-align:middle;white-space:nowrap}
 .todo.overdue{border-left:3px solid #e53e3e;padding-left:.55rem}
 .todo.overdue .text{color:#9b2c2c}
 .todo.overdue small{color:#c53030;font-weight:600}
@@ -144,6 +145,14 @@ button:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .cred-actions .credSave{padding:.4rem .6rem}
 .credRemove{background:#fdecec;color:#9b2c2c;padding:.4rem .6rem}
 .credRemove:hover{background:#fbd5d5}
+
+.schedule-card .grid{align-items:end}
+.schedule-actions{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;min-width:0}
+.schedule-actions button{padding:.4rem .6rem;font-size:1rem;line-height:normal;white-space:nowrap}
+.schedule-actions .delete{background:#fdecec;color:#9b2c2c;padding:.4rem .6rem}
+.schedule-actions .delete:hover{background:#fbd5d5}
+.schedule-foot{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-top:.45rem}
+.schedule-next{color:#52677d;font-size:.82rem;font-weight:600}
 
 .pw-row{display:flex;gap:.4rem;align-items:center;min-width:0}
 .pw-row input{flex:1;min-width:0}

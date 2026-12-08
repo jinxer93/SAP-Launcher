@@ -53,6 +53,12 @@
       </section>
 
       <section class="card">
+        <div class="section-head"><h3>Scheduled Tasks</h3><button id="addSchedule" type="button">Add scheduled task</button></div>
+        <p class="hint">Repeating tasks appear at the top of the To-do list when due. Tick an instance to complete only that occurrence; the schedule keeps running.</p>
+        <div id="scheduleEditor"></div>
+      </section>
+
+      <section class="card">
         <h3>General</h3>
         <div class="grid">
           <label class="f s12"><span>SAP shortcut path (sapshcut.exe)</span><div class="path-row"><input id="sapPath" required><button type="button" id="browseSapPath" class="secondary">Browse…</button></div><small id="sapPathCheck" class="sap-check" role="status" aria-live="polite"></small></label>
@@ -72,6 +78,7 @@
     </div>
   </form>
 </dialog>
+<script src="../shared/schedule-date.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

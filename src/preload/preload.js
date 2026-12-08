@@ -5,6 +5,11 @@ contextBridge.exposeInMainWorld('dashboard', {
   launch: id => call('sap:launch', { id }),
   listTodos: () => call('todos:list'),
   saveTodos: items => call('todos:save', items),
+  onTodosChanged: cb => {
+    const listener = (_e, payload) => cb(payload);
+    ipcRenderer.on('todos:changed', listener);
+    return () => ipcRenderer.removeListener('todos:changed', listener);
+  },
   getDisplay: () => call('display:get'),
   getSettings: () => call('settings:get'),
   saveSettings: d => call('settings:save', d),
