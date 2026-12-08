@@ -37,7 +37,15 @@
 
 <dialog id="settings">
   <form method="dialog" id="settingsForm">
-    <div class="dialog-head"><h2>Settings</h2><button type="button" id="closeSettings" class="secondary">Close</button></div>
+    <div class="dialog-head">
+      <h2>Settings</h2>
+      <div id="settingsConfirm" class="confirm-bar" role="alert" hidden></div>
+      <div class="dialog-actions">
+        <button type="submit" id="saveSettings" value="default" hidden>Save settings</button>
+        <button type="button" id="closeSettings" class="secondary">Close</button>
+      </div>
+    </div>
+    <p id="settingsStatus" role="status"></p>
 
     <div class="dialog-body">
       <section class="card">
@@ -71,11 +79,6 @@
       </section>
     </div>
 
-    <div class="dialog-foot">
-      <p id="settingsStatus" role="status"></p>
-      <menu><button type="button" id="cancelSettings" class="secondary">Cancel</button><button id="saveSettings" value="default">Save settings</button></menu>
-      <div id="settingsConfirm" class="confirm-bar" role="alert" hidden></div>
-    </div>
   </form>
 </dialog>
 <script src="../shared/schedule-date.js"></script>

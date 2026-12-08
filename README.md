@@ -63,5 +63,6 @@ Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPA
 - Destructive actions (remove tile, remove credential, clear completed, discard settings) use inline confirmation instead of blocking dialogs.
 - To-do grips are keyboard-focusable; press ↑/↓ on a grip to reorder that task. The date-picker button is also in the tab order.
 - **Clear completed** appears at the bottom of the To-do panel on the All and Completed filters whenever completed tasks exist; it stays hidden on Pending.
-- Closing Settings with unsaved changes asks for confirmation; Cancel discards local edits.
+- Settings has no bottom action bar: **Save settings** appears in the header to the left of Close only while there are unsaved changes.
+- Closing Settings with unsaved changes asks whether to keep editing or discard, in the header. A second Close or Esc keeps editing; discarding requires the explicit **Discard changes** button.
 - The SAP path has a **Browse…** picker and an inline check that the chosen file is `sapshcut.exe`.

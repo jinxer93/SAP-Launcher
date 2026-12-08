@@ -399,6 +399,12 @@ const schedulesSnapshot = () => JSON.stringify((settingsData.schedules || [])
   .sort((a, b) => a.id.localeCompare(b.id)));
 const settingsDirty = () => Boolean(baseConfig) && (configSnapshot() !== baseConfig || credsSnapshot() !== baseCredentials || schedulesSnapshot() !== baseSchedules);
 function rebaseAll() { baseConfig = configSnapshot(); baseCredentials = credsSnapshot(); baseSchedules = schedulesSnapshot(); }
+function syncSaveButton() {
+  const btn = $('#saveSettings');
+  if (!btn) return;
+  btn.hidden = !settingsDirty();
+  btn.disabled = savingSettings;
+}
 function rebaseCredential(c) {
   const base = JSON.parse(baseCredentials || '[]');
   const entry = { id: c.id, label: c.label, userId: c.userId, password: '' };
@@ -425,6 +431,7 @@ function drawSettings() {
   drawTiles();
   drawCredentials();
   drawSchedules();
+  syncSaveButton();
 }
 
 function credentialOptions(selected) {
@@ -588,6 +595,7 @@ function drawTiles() {
     box.appendChild(row);
   });
   if (!settingsData.launchers.length) box.innerHTML = '<p class="hint">No tiles yet. Use Add tile.</p>';
+  syncSaveButton();
 }
 
 const credDirty = c => !c.saved || Boolean(c.password) ||
@@ -678,6 +686,7 @@ function drawCredentials() {
     box.appendChild(row);
   });
   if (!settingsData.credentials.length) box.innerHTML = '<p class="hint">No stored credentials yet. Use Add credential.</p>';
+  syncSaveButton();
 }
 
 function scheduleHint(s) {
@@ -717,6 +726,7 @@ function drawSchedules() {
       const p = parseDue(startText.value);
       s.startDate = p.value || '';
       refreshHint();
+      syncSaveButton();
     };
     startText.addEventListener('input', syncStart);
     startWrap.querySelector('.native').addEventListener('change', () => setTimeout(syncStart, 0));
@@ -750,6 +760,7 @@ function drawSchedules() {
     box.appendChild(row);
   });
   if (!settingsData.schedules.length) box.innerHTML = '<p class="hint">No scheduled tasks yet. Use Add scheduled task.</p>';
+  syncSaveButton();
 }
 
 async function checkSapPath() {
@@ -766,17 +777,22 @@ function hideCloseConfirm() {
   const bar = $('#settingsConfirm');
   bar.hidden = true;
   bar.innerHTML = '';
+  const actions = $('.dialog-actions');
+  if (actions) actions.hidden = false;
 }
 function showCloseConfirm() {
   const bar = $('#settingsConfirm');
   bar.hidden = false;
+  const actions = $('.dialog-actions');
+  if (actions) actions.hidden = true;
   bar.innerHTML = '<span>Discard unsaved settings changes?</span>' +
     '<button type="button" class="secondary keep-editing">Keep editing</button>' +
     '<button type="button" class="danger discard-changes">Discard changes</button>';
   bar.querySelector('.keep-editing').onclick = () => {
     confirmingClose = false;
     hideCloseConfirm();
-    $('#saveSettings')?.focus();
+    const save = $('#saveSettings');
+    (save && !save.hidden ? save : $('#closeSettings'))?.focus();
   };
   bar.querySelector('.discard-changes').onclick = () => doCloseSettings();
   bar.querySelector('.keep-editing').focus();
@@ -789,6 +805,13 @@ function doCloseSettings() {
 }
 function closeSettings() {
   if (savingSettings) return false;
+  if (confirmingClose) {
+    // A second Close/Esc dismisses the warning. Only the Discard button discards.
+    confirmingClose = false;
+    hideCloseConfirm();
+    $('#closeSettings')?.focus();
+    return false;
+  }
   if (!settingsDirty()) { doCloseSettings(); return true; }
   confirmingClose = true;
   showCloseConfirm();
@@ -808,6 +831,7 @@ $('#openSettings').onclick = async () => {
   hideCloseConfirm();
   drawSettings();
   rebaseAll();
+  syncSaveButton();
   $('#settings').showModal();
   checkSapPath();
 };
@@ -839,10 +863,12 @@ $('#detectScreen').onclick = () => {
   const dpr = window.devicePixelRatio || 1;
   $('#screenW').value = Math.round(screen.width * dpr);
   $('#screenH').value = Math.round(screen.height * dpr);
+  syncSaveButton();
 };
 $('#settingsForm').onsubmit = async e => {
   e.preventDefault();
   if (savingSettings) return;
+  if (!settingsDirty()) return;
   confirmingClose = false;
   hideCloseConfirm();
   settingsData.sapshcutPath = $('#sapPath').value.trim();
@@ -905,10 +931,19 @@ $('#settingsForm').onsubmit = async e => {
   } finally {
     savingSettings = false;
     saveBtn.disabled = false;
+    syncSaveButton();
   }
 };
+$('#settingsForm').addEventListener('input', syncSaveButton);
+$('#settingsForm').addEventListener('change', syncSaveButton);
 $('#closeSettings').onclick = () => closeSettings();
-$('#cancelSettings').onclick = () => closeSettings();
+// The native dialog cancel event is not reliably cancelable in Electron, so
+// intercept Escape itself. This lets Close/Esc ask before discarding.
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !$('#settings').open) return;
+  e.preventDefault();
+  closeSettings();
+}, true);
 $('#settings').addEventListener('cancel', e => { e.preventDefault(); closeSettings(); });
 $('#sapPath').addEventListener('input', () => {
   const el = $('#sapPathCheck');
@@ -920,11 +955,17 @@ $('#sapPath').addEventListener('input', () => {
 });
 $('#browseSapPath').onclick = async () => {
   const p = await window.dashboard.pickSapPath();
-  if (p) { $('#sapPath').value = p; await checkSapPath(); }
+  if (p) {
+    $('#sapPath').value = p;
+    syncSaveButton();
+    await checkSapPath();
+  }
 };
 
 /* ---------- Wiring ---------- */
 $('#settings').addEventListener('close', () => {
+  // The close event can arrive after a quick reopen; keep the fresh baseline then.
+  if ($('#settings').open) return;
   baseConfig = ''; baseCredentials = ''; baseSchedules = '';
   confirmingTileId = null; confirmingCredId = null; confirmingScheduleId = null; confirmingClose = false;
   hideCloseConfirm();
