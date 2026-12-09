@@ -90,7 +90,7 @@ function renderLaunchers() {
 }
 
 /* ---------- To-do ---------- */
-let editingId = null, dragId = null, todoSaveVersion = 0, confirmingClear = false;
+let editingId = null, dragId = null, todoSaveVersion = 0, confirmingClear = false, todoSaving = false, todoDirty = false;
 const pad = n => String(n).padStart(2, '0');
 const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const fmtDue = iso => (iso ? iso.split('-').reverse().join('-') : '');
@@ -202,8 +202,11 @@ function viewRow(li, x) {
   li.className = 'todo' + (x.completed ? ' done' : '') + (overdue ? ' overdue' : '') + (sortDue ? ' no-grip' : '');
   li.innerHTML = `${sortDue ? '' : '<button type="button" class="grip" title="Drag, or press ↑/↓ to reorder" aria-label="Reorder task">⋮⋮</button>'}<input type="checkbox" ${x.completed ? 'checked' : ''} aria-label="${esc(x.text)}"><div class="body"><span class="text">${esc(x.text)}</span>${x.scheduleId ? '<span class="repeat-tag" title="Repeating task">↻ Repeats</span>' : ''}${x.dueDate ? `<small>${overdue ? 'Overdue · ' : 'Due '}${esc(fmtDue(x.dueDate))}</small>` : ''}</div><div class="row-actions"><button type="button" class="edit">Edit</button></div>`;
   li.querySelector('input').onchange = async e => {
-    x.completed = e.target.checked;
-    const staysVisible = filter === 'all' || (filter === 'done' ? x.completed : !x.completed);
+    // Persisting swaps the todo objects, so resolve the live row by id instead
+    // of mutating the object captured when this row was rendered.
+    const item = todos.find(t => t.id === x.id) || x;
+    item.completed = e.target.checked;
+    const staysVisible = filter === 'all' || (filter === 'done' ? item.completed : !item.completed);
     if (!staysVisible) {
       await persistTodos();
       removeRow(li);
@@ -212,9 +215,9 @@ function viewRow(li, x) {
     await persistTodos();
     if (sortDue && filter === 'all') {
       renderTodos();
-      focusTodo(x.id, 'input[type="checkbox"]');
+      focusTodo(item.id, 'input[type="checkbox"]');
     } else {
-      const updated = todos.find(t => t.id === x.id) || x;
+      const updated = todos.find(t => t.id === item.id) || item;
       viewRow(li, updated);   // patch this row only; keep focus and scroll
       li.querySelector('input')?.focus();
     }
@@ -259,9 +262,10 @@ function editRow(li, x) {
     if (!text) { txt.focus(); return; }
     const p = dueOrReport(due); if (!p) return;
     const id = x.id;
-    x.text = text; x.dueDate = p.value; editingId = null;   // empty date field removes the due date
+    const item = todos.find(t => t.id === id) || x;
+    item.text = text; item.dueDate = p.value; editingId = null;   // empty date field removes the due date
     await persistTodos();
-    const updated = todos.find(t => t.id === id) || x;
+    const updated = todos.find(t => t.id === id) || item;
     // Editing cannot change completion, but the row may no longer match the filter.
     if (filter !== 'all' && (filter === 'done' ? !updated.completed : updated.completed)) {
       removeRow(li);
@@ -357,13 +361,44 @@ function updateTodoFoot() {
   };
 }
 
+// Adopt the server copy without swapping object identities, so row handlers
+// that captured a todo object keep mutating the item that is actually stored.
+function mergeSavedTodos(saved) {
+  const current = new Map(todos.map(t => [t.id, t]));
+  todos = saved.map(s => {
+    const cur = current.get(s.id);
+    return cur ? Object.assign(cur, s) : s;
+  });
+}
+// Coalescing save pump: mark the list dirty, run at most one save at a time,
+// and save again if more changes arrived while that save was in flight.
+// Quick tick/untick bursts are all captured and never dropped.
 async function persistTodos() {
-  const version = ++todoSaveVersion;
-  const saved = await window.dashboard.saveTodos(todos);
-  // Ignore an older response if a newer save has already started.
-  if (version === todoSaveVersion) todos = saved;
-  updateTodoFoot();
-  return saved;
+  todoDirty = true;
+  todoSaveVersion++;
+  if (todoSaving) { updateTodoFoot(); return; }
+  todoSaving = true;
+  try {
+    while (todoDirty) {
+      todoDirty = false;
+      const revision = todoSaveVersion;
+      const snapshot = todos.map(t => ({ ...t }));
+      let saved;
+      try {
+        saved = await window.dashboard.saveTodos(snapshot);
+      } catch (err) {
+        todoDirty = true;   // keep the pending change so a later save retries it
+        throw err;
+      }
+      // Only adopt the server copy if nothing changed while this save ran.
+      if (!todoDirty && revision === todoSaveVersion) {
+        mergeSavedTodos(saved);
+        updateTodoFoot();
+      }
+    }
+  } finally {
+    todoSaving = false;
+  }
 }
 async function saveTodos() { await persistTodos(); renderTodos(); }
 
@@ -1009,7 +1044,13 @@ $('#sortDue').onclick = e => {
 window.dashboard.onTodosChanged?.(payload => {
   if (!payload) return;
   if (Array.isArray(payload.items)) {
-    todos = payload.items;
+    // Keep the local object for rows that still exist (so ticks/edits that are
+    // mid-save are not rolled back by the pushed snapshot), and adopt the pushed
+    // membership/order so newly created scheduled instances appear.
+    const local = new Map(todos.map(t => [t.id, t]));
+    todos = payload.items.map(s => local.get(s.id) || s);
+    todoSaveVersion++;                  // don't let an in-flight save overwrite this push
+    if (todoSaving) todoDirty = true;   // re-persist this state once that save finishes
     renderTodos();
   }
   const added = payload.added || [];
