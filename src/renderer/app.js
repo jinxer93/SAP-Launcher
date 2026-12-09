@@ -618,7 +618,7 @@ function drawCredentials() {
         `<label class="f cred-field cred-password"><span>Password</span><div class="pw-row"><input data-k="password" type="password" value="${esc(c.password)}" placeholder="${c.saved ? 'Leave empty to keep current' : 'Password'}" autocomplete="new-password"><button type="button" class="secondary pw-toggle" aria-label="Show password" aria-pressed="false">Show</button></div></label>` +
         `<div class="actions cred-actions"><span class="cred-state"></span><button type="button" class="credSave">${c.saved ? 'Update' : 'Save'}</button><button type="button" class="delete credRemove" ${confirming ? 'disabled' : ''}>Remove</button></div>` +
       `</div>` +
-      (confirming ? `<div class="confirm-bar"><span>Remove ${c.saved ? `stored credential “${esc(c.savedLabel)}”` : 'this unsaved credential'}?` +
+      (confirming ? `<div class="confirm-bar"><span>Remove ${c.saved ? `saved credential “${esc(c.savedLabel)}”` : 'this unsaved credential'}?` +
         (used.length ? ` Used by: ${used.map(u => esc(u)).join(', ')}. Those tiles will have no credential.` : '') +
         `</span><button type="button" class="secondary cancel-remove">Cancel</button><button type="button" class="danger confirm-remove">Remove</button></div>` : '');
     const badge = row.querySelector('.cred-state');
@@ -649,7 +649,7 @@ function drawCredentials() {
         rebaseCredential(c);
         drawCredentials(); drawTiles();
         launchers = await window.dashboard.listLaunchers(); renderLaunchers();
-        settingsMsg(`Stored credential "${c.label}" saved`, 'ok', 4000);
+        settingsMsg(`Credential "${c.label}" saved`, 'ok', 4000);
       } catch (e) { settingsMsg(errText(e), 'err', 8000); }
     };
     row.querySelector('.credRemove').onclick = () => {
@@ -671,7 +671,7 @@ function drawCredentials() {
             await window.dashboard.removeCredential(c.id);
             settingsData.launchers.forEach(x => { if (x.credentialId === c.id) x.credentialId = null; });
             dropCredentialBaseline(c.id);
-            settingsMsg(`Stored credential "${c.savedLabel}" removed`, 'ok', 4000);
+            settingsMsg(`Credential "${c.savedLabel}" removed`, 'ok', 4000);
           }
           settingsData.credentials = settingsData.credentials.filter(z => z !== c);
           confirmingCredId = null;
@@ -685,7 +685,7 @@ function drawCredentials() {
     }
     box.appendChild(row);
   });
-  if (!settingsData.credentials.length) box.innerHTML = '<p class="hint">No stored credentials yet. Use Add credential.</p>';
+  if (!settingsData.credentials.length) box.innerHTML = '<p class="hint">No credentials saved. Use Add credential.</p>';
   syncSaveButton();
 }
 

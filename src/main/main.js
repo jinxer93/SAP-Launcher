@@ -135,7 +135,7 @@ ipcMain.handle('settings:get', () => ({ sapshcutPath: config.sapshcutPath, displ
 ipcMain.handle('settings:save', (_e, d) => {
   const known = new Set(credentials.list().map(c => c.id));
   for (const x of d.launchers || []) {
-    if (x.credentialId && !known.has(x.credentialId)) throw new Error(`Tile "${x.label}" uses a stored credential that no longer exists`);
+    if (x.credentialId && !known.has(x.credentialId)) throw new Error(`Tile "${x.label}" uses a credential that no longer exists`);
   }
   const pathCheck = checkSapPath(d.sapshcutPath);
   if (!pathCheck.ok) throw new Error(`SAP shortcut path: ${pathCheck.message}`);
@@ -177,9 +177,9 @@ ipcMain.handle('sap:launch', async (_e, req) => {
   const item = config.launchers.find(x => x.id === req.id && x.enabled);
   if (!item) throw new Error('Unknown launcher');
   if (!fs.existsSync(config.sapshcutPath)) throw new Error('sapshcut.exe was not found at the configured path. Check Settings.');
-  if (!item.credentialId) throw new Error(`Select a stored credential for "${item.label}" in Settings`);
+  if (!item.credentialId) throw new Error(`Select a credential for "${item.label}" in Settings`);
   const c = credentials.load(item.credentialId);
-  if (!c) throw new Error(`The stored credential for "${item.label}" no longer exists`);
+  if (!c) throw new Error(`The credential selected for "${item.label}" no longer exists`);
   const args = ['-maxgui', `-client=${item.client}`, `-system=${item.system}`];
   if (item.guiParm) args.push(`-guiparm=${item.guiParm}`);
   if (item.transaction) args.push(`-command=${item.transaction}`);
