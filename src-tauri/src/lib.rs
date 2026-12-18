@@ -110,6 +110,15 @@ pub fn run() {
     static NOTICES: Mutex<Option<StartupNotices>> = Mutex::new(None);
 
     let result = tauri::Builder::default()
+        // Must be registered first: a second launch focuses the running window and exits,
+        // so two processes never write the same data files.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir().unwrap_or_else(|e| fatal(&e.to_string()));
