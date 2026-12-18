@@ -2,7 +2,7 @@
 //! (port of src/main/schedule-service.js). Definitions are edited in Settings;
 //! the watermark is owned by the scheduler.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
@@ -13,7 +13,7 @@ use serde_json::Value;
 use crate::schedule_date::{is_iso_date, Unit};
 use crate::scheduler::Watermarks;
 use crate::storage::safe_fs::{self, ReadError};
-use crate::util::{int_in, str_of, str_or_empty, trim_clip};
+use crate::util::{int_in, str_of, str_or_empty, trim_clip, truthy};
 
 static ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9-]{3,40}$").unwrap());
 
@@ -76,6 +76,32 @@ pub fn clean_list(list: &Value) -> Result<Vec<Schedule>, String> {
     let arr = list.as_array().filter(|a| a.len() <= 200).ok_or_else(|| "Invalid scheduled-task data".to_string())?;
     let mut seen = HashSet::new();
     arr.iter().map(|x| clean_schedule(x, &mut seen)).collect()
+}
+
+/// Brings the to-do list in line with freshly saved schedules: a pending
+/// instance of a removed schedule is dropped (completed history stays), and a
+/// pending instance of a renamed schedule takes the new text.
+/// Returns the new list and whether anything changed.
+pub fn reconcile_todos(items: Vec<Value>, saved: &[Schedule]) -> (Vec<Value>, bool) {
+    let by_id: HashMap<&str, &Schedule> = saved.iter().map(|s| (s.id.as_str(), s)).collect();
+    let mut changed = false;
+    let mut next = Vec::with_capacity(items.len());
+    for mut item in items {
+        let sid = str_or_empty(item.get("scheduleId"));
+        let done = item.get("completed").is_some_and(truthy);
+        if !sid.is_empty() && !done {
+            let Some(s) = by_id.get(sid.as_str()) else {
+                changed = true;
+                continue;
+            };
+            if item.get("text").and_then(Value::as_str) != Some(s.text.as_str()) {
+                changed = true;
+                item["text"] = Value::String(s.text.clone());
+            }
+        }
+        next.push(item);
+    }
+    (next, changed)
 }
 
 fn normalize(raw: &Value) -> Result<Doc, String> {
@@ -226,6 +252,37 @@ mod tests {
         assert!(clean_list(&json!([{ "id": "sch-1", "text": "x", "every": 1, "unit": "days", "startDate": "2026-02-30" }])).is_err());
         let dup = json!({ "id": "sch-1", "text": "x", "every": 1, "unit": "days", "startDate": "2026-02-03" });
         assert!(clean_list(&json!([dup.clone(), dup])).is_err());
+    }
+
+    #[test]
+    fn reconcile_renames_drops_and_keeps_history() {
+        let saved = clean_list(&json!([{ "id": "sch-a", "text": "New name", "every": 1, "unit": "days", "startDate": "2026-12-01" }])).unwrap();
+        let items = vec![
+            json!({ "id": "1", "text": "Old name", "completed": false, "scheduleId": "sch-a", "occurrenceDate": "2026-12-18" }),
+            json!({ "id": "2", "text": "Old name", "completed": true, "scheduleId": "sch-a", "occurrenceDate": "2026-12-17" }),
+            json!({ "id": "3", "text": "Gone", "completed": false, "scheduleId": "sch-gone", "occurrenceDate": "2026-12-18" }),
+            json!({ "id": "4", "text": "Gone done", "completed": true, "scheduleId": "sch-gone", "occurrenceDate": "2026-12-10" }),
+            json!({ "id": "5", "text": "Plain", "completed": false }),
+        ];
+        let (next, changed) = reconcile_todos(items, &saved);
+        assert!(changed);
+        let ids: Vec<&str> = next.iter().map(|x| x["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["1", "2", "4", "5"], "pending instance of a removed schedule is dropped");
+        assert_eq!(next[0]["text"], "New name", "pending instance follows the rename");
+        assert_eq!(next[1]["text"], "Old name", "completed history keeps its text");
+        assert_eq!(next[3]["text"], "Plain");
+    }
+
+    #[test]
+    fn reconcile_reports_no_change() {
+        let saved = clean_list(&json!([{ "id": "sch-a", "text": "Same", "every": 1, "unit": "days", "startDate": "2026-12-01" }])).unwrap();
+        let items = vec![
+            json!({ "id": "1", "text": "Same", "completed": false, "scheduleId": "sch-a", "occurrenceDate": "2026-12-18" }),
+            json!({ "id": "2", "text": "Plain", "completed": false }),
+        ];
+        let (next, changed) = reconcile_todos(items.clone(), &saved);
+        assert!(!changed);
+        assert_eq!(next, items);
     }
 
     #[test]

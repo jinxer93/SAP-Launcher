@@ -1,6 +1,6 @@
 //! Tauri commands: one per IPC channel of the Electron version (see ui/bridge.js).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -109,25 +109,8 @@ pub fn save_settings(app: AppHandle, state: State<'_, AppState>, d: Value) -> R<
     let mut todos_changed = false;
     if let Some(input) = schedule_input {
         let saved = inner.schedules.save_schedules(input).map_err(|e| e.to_string())?;
-        let by_id: HashMap<&str, &schedules::Schedule> = saved.iter().map(|s| (s.id.as_str(), s)).collect();
-        let mut next = Vec::new();
-        for mut item in inner.todos.read() {
-            let sid = str_or_empty(item.get("scheduleId"));
-            let done = item.get("completed").is_some_and(crate::util::truthy);
-            if !sid.is_empty() && !done {
-                // Removing a schedule drops its pending instance; completed history stays.
-                let Some(s) = by_id.get(sid.as_str()) else {
-                    todos_changed = true;
-                    continue;
-                };
-                // Keep the visible pending task in step with a renamed schedule.
-                if item.get("text").and_then(Value::as_str) != Some(s.text.as_str()) {
-                    todos_changed = true;
-                    item["text"] = json!(s.text);
-                }
-            }
-            next.push(item);
-        }
+        let (next, changed) = schedules::reconcile_todos(inner.todos.read(), &saved);
+        todos_changed = changed;
         if todos_changed {
             inner.todos.save(&next)?;
         }
