@@ -74,6 +74,7 @@ tools. Prefer SAP Secure Login/SNC or SAP GUI SSO when available.
 - Failures that are not shown on screen are written to `sap-launcher.log` in the data folder.
 - Settings opens as a full page instead of a pop-up over the dashboard (content centred, up to 80rem wide).
 - Tiles take **Application server** and **Instance** instead of a raw GUI parameter string; they are stored as `/H/<server>/S/32<instance>` (instance 01 = port 3201).
+- **Save settings** keeps Settings open and confirms with "Settings saved" in its header, like a credential's own Save.
 
 ## Version 0.2
 Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPAPI-encrypted credentials for each SAP system/client key. Credentials remain local under Electron userData and are never exported.

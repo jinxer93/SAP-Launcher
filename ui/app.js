@@ -973,7 +973,10 @@ $('#settingsForm').onsubmit = async e => {
     return;
   }
   savingSettings = true;
-  const saveBtn = $('#saveSettings'); saveBtn.disabled = true;
+  const saveBtn = $('#saveSettings');
+  // The Save button hides once everything is saved; remember whether it had focus.
+  const saveHadFocus = document.activeElement === saveBtn;
+  saveBtn.disabled = true;
   let credsSaved = false;
   try {
     const pathCheck = await window.dashboard.checkSapPath(settingsData.sapshcutPath);
@@ -999,9 +1002,11 @@ $('#settingsForm').onsubmit = async e => {
     display = res.display; applyScale();
     if (Array.isArray(res.todos)) { todos = res.todos; renderTodos(); }
     launchers = await window.dashboard.listLaunchers(); renderLaunchers();
-    baseConfig = ''; baseCredentials = ''; baseSchedules = '';
-    $('#settings').close();
-    setStatus('Settings saved', 'ok', 4000);
+    // Stay on Settings, like a credential's own Save: what was just saved
+    // becomes the new baseline, so Save hides and Close leaves without asking.
+    rebaseAll();
+    settingsMsg('Settings saved', 'ok', 4000);
+    if (saveHadFocus || document.activeElement === document.body) $('#closeSettings')?.focus();
   } catch (err) {
     if (credsSaved) { drawCredentials(); drawTiles(); }
     settingsMsg(errText(err), 'err', 8000);
