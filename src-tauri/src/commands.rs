@@ -32,6 +32,13 @@ pub async fn launch(state: State<'_, AppState>, id: String) -> R<Value> {
         let cred_id = item.credential_id.clone().ok_or_else(|| format!("Select a credential for \"{}\" in Settings", item.label))?;
         let secret = inner.creds.load(&cred_id)?
             .ok_or_else(|| format!("The credential selected for \"{}\" no longer exists", item.label))?;
+        // A credential whose Electron import failed is stored empty; never start SAP with it.
+        if secret.username.is_empty() || secret.password.is_empty() {
+            return Err(format!(
+                "The credential selected for \"{}\" has no user ID or password. Enter it again in Settings",
+                item.label
+            ));
+        }
         (exe, launch::build_args(&item, &secret), item.label)
     };
     // Secrets are zeroized when `args` and `secret` drop.
@@ -165,11 +172,17 @@ pub fn save_credential(state: State<'_, AppState>, d: Value) -> R<Vec<PublicCred
 #[tauri::command]
 pub fn remove_credential(state: State<'_, AppState>, id: String) -> R<Vec<PublicCredential>> {
     let mut inner = state.lock();
-    inner.creds.remove(&id)?;
+    // Unlink the tiles first: if removing the credential then fails, tiles are
+    // merely unlinked instead of pointing at a credential that is gone.
     let mut cfg = inner.config.clone();
+    let mut linked = false;
     for x in cfg.launchers.iter_mut().filter(|x| x.credential_id.as_deref() == Some(id.as_str())) {
         x.credential_id = None;
+        linked = true;
     }
-    inner.save_config(&json!(cfg))?;
+    if linked {
+        inner.save_config(&json!(cfg))?;
+    }
+    inner.creds.remove(&id)?;
     Ok(inner.creds.list())
 }
