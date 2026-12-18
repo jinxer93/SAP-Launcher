@@ -79,13 +79,17 @@ dialog{border:0;border-radius:0;width:100vw;height:100vh;max-width:none;max-heig
 dialog[open]{display:flex;flex-direction:column}
 dialog::backdrop{background:transparent}
 #settingsForm{display:flex;flex-direction:column;min-height:0;height:100%}
-.dialog-head{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem 1rem;padding:1.1rem var(--settings-inline) .9rem;border-bottom:1px solid #e1e7ee}
-.dialog-head h2{margin:0}
-.dialog-actions{display:flex;align-items:center;gap:.6rem;margin-left:auto}
+/* Title | message | buttons. The outer columns share the free space equally,
+   so the message is centred on the header whatever the title and buttons
+   take; a long message wraps instead of pushing the buttons. */
+.dialog-head{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,auto) minmax(max-content,1fr);align-items:center;gap:.75rem 1rem;padding:1.1rem var(--settings-inline) .9rem;border-bottom:1px solid #e1e7ee}
+.dialog-head h2{margin:0;grid-column:1}
+.dialog-actions{display:flex;align-items:center;gap:.6rem;grid-column:3;justify-self:end}
 .dialog-actions[hidden]{display:none}
-#settingsConfirm{margin:0;padding:.278rem .278rem;flex:1 1 auto}
-#settingsStatus{margin:0;padding:.278rem .278rem;font-size:.88rem}
+#settingsConfirm{margin:0;padding:.278rem .278rem;grid-column:2 / 4;grid-row:1}
+#settingsStatus{margin:0;padding:.278rem .278rem;font-size:.88rem;grid-column:2;grid-row:1;text-align:center}
 #settingsStatus:empty{display:none}
+#settingsConfirm:not([hidden]) ~ #settingsStatus{display:none}   /* the discard prompt takes the message's place */
 .dialog-body{flex:1;min-height:0;overflow:auto;padding:1.1rem var(--settings-inline) 1.5rem;display:flex;flex-direction:column;gap:1.1rem}
 
 .card{container-type:inline-size;border:1px solid #e1e7ee;border-radius:.7rem;padding:1rem 1.1rem}
