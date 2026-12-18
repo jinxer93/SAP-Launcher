@@ -426,6 +426,23 @@ const settingsMsg = (t, kind = '', clearMs = 0) => {
 };
 const errText = e => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const field = (cls, label, inner) => `<label class="f ${cls}"><span>${label}</span>${inner}</label>`;
+// A tile's sapshcut GUI parameter is edited as two fields and stored as one
+// string: /H/<application server>/S/32<instance> (instance 01 = port 3201).
+// Other forms (SAP router strings, non-32xx ports) are kept as they are
+// unless the fields are edited.
+const GUI_PARM_RE = /^\/H\/[A-Za-z0-9.-]+\/S\/\d+$/;   // same rule as config.rs
+function parseGuiParm(g) {
+  const m = /^\/H\/([^/]*)\/S\/32(\d*)$/.exec(g || '');
+  if (m) return { server: m[1], instance: m[2] };
+  const host = /^\/H\/([^/]*)\//.exec(g || '');
+  return { server: host ? host[1] : '', instance: '' };
+}
+function buildGuiParm(server, instance) {
+  const sv = String(server || '').trim(), inst = String(instance || '').trim();
+  if (!sv && !inst) return null;
+  // A missing instance leaves no port, so the save check below rejects it.
+  return `/H/${sv}/S/${inst ? '32' + inst.padStart(2, '0') : ''}`;
+}
 const numOrNull = v => (String(v).trim() === '' ? null : Math.round(Number(v)));
 
 const configSnapshot = () => JSON.stringify({
@@ -514,6 +531,7 @@ function drawTiles() {
     row.className = 'row-card tile-card';
     row.dataset.tileId = x.id;
     const confirming = confirmingTileId === x.id;
+    const gp = parseGuiParm(x.guiParm);
     row.innerHTML =
       `<div class="tile-accent-line accent-${accentOf(x)}" aria-hidden="true"></div>` +
       `<div class="grid">` +
@@ -526,12 +544,20 @@ function drawTiles() {
         field('s2', 'Client', `<input data-k="client" value="${esc(x.client)}" placeholder="500" maxlength="3">`) +
         field('s2', 'Accent', `<select data-k="accent">${accentSelect(accentOf(x))}</select>`) +
         field('s2', 'Credential', `<select data-k="credentialId">${credentialOptions(x.credentialId)}</select>`) +
-        field('s4', 'Transaction', `<input data-k="transaction" value="${esc(x.transaction || '')}" placeholder="Optional T-code">`) +
-        field('s3', 'GUI parameters', `<input data-k="guiParm" value="${esc(x.guiParm || '')}" placeholder="/H/10.0.0.1/S/3201">`) +
+        field('s3', 'Transaction', `<input data-k="transaction" value="${esc(x.transaction || '')}" placeholder="Optional T-code">`) +
+        field('s3', 'Application server', `<input data-gp="server" value="${esc(gp.server)}" placeholder="10.0.0.1" maxlength="100" title="${esc(x.guiParm || '')}">`) +
+        field('s1', 'Instance', `<input data-gp="instance" value="${esc(gp.instance)}" placeholder="00" maxlength="2" inputmode="numeric" title="${esc(x.guiParm || '')}">`) +
         `<div class="actions s4"><div class="tile-actions"><label class="check"><input data-k="enabled" type="checkbox" ${x.enabled ? 'checked' : ''}> Enabled</label><button type="button" class="secondary dup">Duplicate</button><button type="button" class="delete" ${confirming ? 'disabled' : ''}>Remove</button></div></div>` +
       `</div>` +
       (confirming ? `<div class="confirm-bar"><span>Remove “${esc(x.label)}”?</span><button type="button" class="secondary cancel-remove">Cancel</button><button type="button" class="danger confirm-remove">Remove</button></div>` : '');
     // The accent line at the top of the box updates as the accent changes.
+    const serverEl = row.querySelector('[data-gp="server"]'), instanceEl = row.querySelector('[data-gp="instance"]');
+    const syncGuiParm = () => {
+      x.guiParm = buildGuiParm(serverEl.value, instanceEl.value);
+      serverEl.title = instanceEl.title = x.guiParm || '';
+    };
+    serverEl.addEventListener('input', syncGuiParm);
+    instanceEl.addEventListener('input', syncGuiParm);
     const accentLine = row.querySelector('.tile-accent-line');
     const refreshAccentLine = () => { accentLine.className = `tile-accent-line accent-${accentOf(x)}`; };
     row.querySelectorAll('[data-k]').forEach(el => {
@@ -935,6 +961,15 @@ $('#settingsForm').onsubmit = async e => {
     const card = document.querySelector(`#scheduleEditor .schedule-card[data-schedule-id="${badSchedule.id}"]`);
     const target = card?.querySelector(!badSchedule.text ? '[data-k="text"]' : !SD.isIsoDate(badSchedule.startDate) ? '.due' : '[data-k="every"]');
     target?.focus();
+    return;
+  }
+  const badTile = settingsData.launchers.find(x => x.guiParm && !GUI_PARM_RE.test(x.guiParm));
+  if (badTile) {
+    settingsMsg('Enter both Application server and Instance (00–99), or leave both empty.', 'err', 0);
+    const card = document.querySelector(`#tileEditor .tile-card[data-tile-id="${badTile.id}"]`);
+    const sv = card?.querySelector('[data-gp="server"]');
+    const serverOk = sv && /^[A-Za-z0-9.-]+$/.test(sv.value.trim());
+    card?.querySelector(serverOk ? '[data-gp="instance"]' : '[data-gp="server"]')?.focus();
     return;
   }
   savingSettings = true;
