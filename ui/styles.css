@@ -71,19 +71,22 @@ button{border:0;border-radius:.45rem;padding:.55rem .8rem;cursor:pointer;backgro
 .delete{background:transparent;color:#9b2c2c;padding:.15rem .4rem}
 :focus-visible{outline:3px solid #f6ad55;outline-offset:2px}
 
-/* ---- Settings dialog ---- */
-dialog{border:0;border-radius:.9rem;width:min(80rem,96vw);max-height:92vh;padding:0;box-shadow:0 20px 70px #0005;color:#17233c}
+/* ---- Settings (a modal <dialog> styled as a full page) ---- */
+/* Content is centred in a column up to 80rem by padding, so the body still
+   scrolls at the window edge. % padding is relative to the form's width. */
+:root{--settings-inline:max(1.5rem,calc((100% - 80rem) / 2))}
+dialog{border:0;border-radius:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;box-shadow:none;color:#17233c;background:#fff}
 dialog[open]{display:flex;flex-direction:column}
-dialog::backdrop{background:#0b172880}
-#settingsForm{display:flex;flex-direction:column;min-height:0;max-height:92vh}
-.dialog-head{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem 1rem;padding:1.1rem 1.5rem .6rem}
+dialog::backdrop{background:transparent}
+#settingsForm{display:flex;flex-direction:column;min-height:0;height:100%}
+.dialog-head{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem 1rem;padding:1.1rem var(--settings-inline) .9rem;border-bottom:1px solid #e1e7ee}
 .dialog-head h2{margin:0}
 .dialog-actions{display:flex;align-items:center;gap:.6rem;margin-left:auto}
 .dialog-actions[hidden]{display:none}
 #settingsConfirm{margin:0;padding:.278rem .278rem;flex:1 1 auto}
 #settingsStatus{margin:0;padding:.278rem .278rem;font-size:.88rem}
 #settingsStatus:empty{display:none}
-.dialog-body{flex:1;min-height:0;overflow:auto;padding:.25rem 1.5rem 1rem;display:flex;flex-direction:column;gap:1.1rem}
+.dialog-body{flex:1;min-height:0;overflow:auto;padding:1.1rem var(--settings-inline) 1.5rem;display:flex;flex-direction:column;gap:1.1rem}
 
 .card{container-type:inline-size;border:1px solid #e1e7ee;border-radius:.7rem;padding:1rem 1.1rem}
 .card h3{font-size:1.05rem;margin-bottom:.75rem}

@@ -72,6 +72,7 @@ tools. Prefer SAP Secure Login/SNC or SAP GUI SSO when available.
 - A scheduled task added while a to-do save was in flight is no longer lost.
 - Removing a credential unlinks its tiles first, so a failed removal cannot leave tiles pointing at it.
 - Failures that are not shown on screen are written to `sap-launcher.log` in the data folder.
+- Settings opens as a full page instead of a pop-up over the dashboard (content centred, up to 80rem wide).
 
 ## Version 0.2
 Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPAPI-encrypted credentials for each SAP system/client key. Credentials remain local under Electron userData and are never exported.
