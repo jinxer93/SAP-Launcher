@@ -55,6 +55,12 @@ function setLaunching(id, on) {
   if (detail) detail.textContent = on ? 'Launching…' : tile.dataset.detail;
 }
 
+// sapshcut starts in milliseconds, so the tile stays busy a little longer:
+// otherwise the second click of a double-click (or a repeated Enter) would
+// start a second SAP session. SAP GUI takes about this long to appear anyway.
+const LAUNCH_COOLDOWN_MS = 3000;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
 async function launchTile(x) {
   if (launching.has(x.id)) return;   // ignore a second click/Enter while spawning
   launching.add(x.id);
@@ -63,6 +69,7 @@ async function launchTile(x) {
   try {
     const r = await window.dashboard.launch(x.id);
     setStatus(`Opened ${r.label}`, 'ok', 4000);
+    await sleep(LAUNCH_COOLDOWN_MS);
   } catch (e) {
     setStatus(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'err', 8000);
   } finally {
@@ -84,7 +91,7 @@ function renderLaunchers() {
     b.disabled = busy;
     b.setAttribute('aria-busy', busy ? 'true' : 'false');
     b.innerHTML = `<b class="tile-name">${esc(x.label)}</b><span class="tile-detail">${busy ? 'Launching…' : esc(b.dataset.detail)}</span>`;
-    b.onclick = () => launchTile(x);
+    b.onclick = e => { if (e.detail > 1) return; launchTile(x); };   // second click of a double-click
     box.appendChild(b);
   });
 }
