@@ -6,8 +6,10 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$conf = Get-Content (Join-Path $root 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json
-$version = $conf.version
+# The version lives only in src-tauri\Cargo.toml (tauri.conf.json has none, so Tauri uses it too).
+$cargoToml = Get-Content (Join-Path $root 'src-tauri\Cargo.toml') -Raw
+if ($cargoToml -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw 'version not found in src-tauri\Cargo.toml' }
+$version = $Matches[1]
 
 cargo tauri build
 if ($LASTEXITCODE -ne 0) { throw "cargo tauri build failed ($LASTEXITCODE)" }

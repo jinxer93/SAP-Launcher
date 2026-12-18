@@ -1,5 +1,6 @@
 //! SAP Launcher Dashboard: Tauri backend.
 
+pub mod applog;
 mod commands;
 pub mod config;
 pub mod credentials;
@@ -45,7 +46,7 @@ fn fatal(message: &str) -> ! {
         use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
         MessageBoxW(None, &HSTRING::from(message), &HSTRING::from("SAP Launcher could not start"), MB_ICONERROR | MB_OK);
     }
-    eprintln!("SAP Launcher could not start: {message}");
+    applog::warn(&format!("SAP Launcher could not start: {message}"));
     std::process::exit(1);
 }
 
@@ -124,6 +125,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir().unwrap_or_else(|e| fatal(&e.to_string()));
+            applog::init(dir.clone());
             let (inner, startup) = load_state(&dir).unwrap_or_else(|e| fatal(&e));
             app.manage(AppState(Mutex::new(inner)));
             start_sweep_timer(app.handle().clone());

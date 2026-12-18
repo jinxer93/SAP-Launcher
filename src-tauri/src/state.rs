@@ -80,7 +80,7 @@ impl Inner {
         let result = scheduler::sweep(&self.schedules.list(), &items, &self.schedules.state(), today);
         if !result.added.is_empty() {
             if let Err(e) = self.todos.save(&result.items) {
-                eprintln!("Could not save a scheduled task: {e}");
+                crate::applog::warn(&format!("Could not save a scheduled task: {e}"));
                 return None;
             }
             self.todo_rev += 1;
@@ -88,13 +88,13 @@ impl Inner {
             let excess = self.recent_added.len().saturating_sub(RECENT_LIMIT);
             self.recent_added.drain(..excess);
             if let Err(e) = self.schedules.mark_triggered(&result.last_triggered) {
-                eprintln!("Could not save scheduled-task state: {e}");
+                crate::applog::warn(&format!("Could not save scheduled-task state: {e}"));
             }
             return Some(todos_payload(self, &result.added));
         }
         if result.advanced {
             if let Err(e) = self.schedules.mark_triggered(&result.last_triggered) {
-                eprintln!("Could not save scheduled-task state: {e}");
+                crate::applog::warn(&format!("Could not save scheduled-task state: {e}"));
             }
         }
         None
