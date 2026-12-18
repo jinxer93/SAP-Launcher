@@ -42,6 +42,7 @@ This produces two files in `dist\`:
 | `src-tauri/src/storage/safe_fs.rs` | Atomic writes, `.bak`, `.corrupt-*` (`storage/safe-fs.js`) |
 | `src-tauri/src/launch.rs` | sapshcut path check and launch |
 | `src-tauri/src/electron_import.rs` | One-time import from the Electron version |
+| `src-tauri/src/applog.rs` | `sap-launcher.log` in the data folder |
 
 ## Data and migration from the Electron version
 Data lives in `%APPDATA%\in.local.saplauncherdashboard`. On first start, when that folder has no
@@ -61,6 +62,16 @@ tools. Prefer SAP Secure Login/SNC or SAP GUI SSO when available.
 - Electron replaced by Tauri 2 (Rust + WebView2). Behaviour, file formats and messages are unchanged,
   except that credentials now use plain DPAPI (schema 3) instead of Electron safeStorage.
 - Bundled defaults are embedded in the exe.
+
+## Version 0.6.1
+- Only one copy runs at a time; starting it again brings the open window to the front.
+- A tile whose credential has no user ID or password (for example an Electron credential that could not
+  be decrypted) is refused with a message to re-enter it in Settings, instead of starting SAP without a login.
+- A data file found damaged while the app is running is now reported with the same
+  "Saved data was recovered" dialog as at startup.
+- A scheduled task added while a to-do save was in flight is no longer lost.
+- Removing a credential unlinks its tiles first, so a failed removal cannot leave tiles pointing at it.
+- Failures that are not shown on screen are written to `sap-launcher.log` in the data folder.
 
 ## Version 0.2
 Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPAPI-encrypted credentials for each SAP system/client key. Credentials remain local under Electron userData and are never exported.
