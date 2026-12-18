@@ -1,6 +1,6 @@
 //! Shared application state and the logic that several commands use.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -19,7 +19,15 @@ pub struct Inner {
     pub todos: TodoStore,
     pub schedules: ScheduleStore,
     pub creds: CredentialStore,
+    /// Bumped each time the sweep adds instances. The renderer echoes the
+    /// revision its list is based on when it saves (see `merge_unseen`).
+    pub todo_rev: u64,
+    /// Recent sweep additions with the revision that added them.
+    pub recent_added: Vec<(u64, Value)>,
 }
+
+/// How many sweep additions `merge_unseen` remembers.
+const RECENT_LIMIT: usize = 50;
 
 pub struct AppState(pub Mutex<Inner>);
 
@@ -33,13 +41,34 @@ impl AppState {
 /// Payload of the `todos:changed` event.
 pub fn todos_payload(inner: &mut Inner, added: &[Value]) -> Value {
     let texts: Vec<Value> = added.iter().map(|x| x["text"].clone()).collect();
-    json!({ "items": inner.todos.read(), "added": texts })
+    json!({ "items": inner.todos.read(), "added": texts, "rev": inner.todo_rev })
 }
 
 /// Tells the renderer that the stored to-do list changed, so its in-memory
 /// array stays in step with the backend.
 pub fn notify_todos(app: &AppHandle, payload: Value) {
     let _ = app.emit("todos:changed", payload);
+}
+
+/// Shows the "Saved data was recovered" dialog for a store that was found
+/// damaged while the app was running (startup warnings are shown by `lib.rs`).
+pub fn report_warnings(app: &AppHandle, inner: &mut Inner) {
+    let warnings = inner.take_warnings();
+    if !warnings.is_empty() {
+        crate::show_notices(app, crate::StartupNotices { imported: None, warnings });
+    }
+}
+
+/// See `Inner::merge_unseen`.
+pub fn merge_unseen(items: &[Value], recent: &[(u64, Value)], rev: u64) -> Vec<Value> {
+    let present: HashSet<&str> = items.iter().filter_map(|x| x.get("id").and_then(Value::as_str)).collect();
+    // Newest first, like the sweep, which puts new instances on top.
+    let unseen = recent
+        .iter()
+        .rev()
+        .filter(|(r, x)| *r > rev && x.get("id").and_then(Value::as_str).is_some_and(|id| !present.contains(id)))
+        .map(|(_, x)| x.clone());
+    unseen.chain(items.iter().cloned()).collect()
 }
 
 impl Inner {
@@ -54,6 +83,10 @@ impl Inner {
                 eprintln!("Could not save a scheduled task: {e}");
                 return None;
             }
+            self.todo_rev += 1;
+            self.recent_added.extend(result.added.iter().map(|x| (self.todo_rev, x.clone())));
+            let excess = self.recent_added.len().saturating_sub(RECENT_LIMIT);
+            self.recent_added.drain(..excess);
             if let Err(e) = self.schedules.mark_triggered(&result.last_triggered) {
                 eprintln!("Could not save scheduled-task state: {e}");
             }
@@ -65,6 +98,15 @@ impl Inner {
             }
         }
         None
+    }
+
+    /// A renderer save based on revision `rev` cannot contain instances the
+    /// sweep added after it; without this they would be overwritten on disk
+    /// (and the watermark stops them from being recreated). Such instances
+    /// are put back on top. Instances the renderer had already seen are not,
+    /// so deleting one stays deleted. `None` (unknown revision) changes nothing.
+    pub fn merge_unseen(&self, items: &[Value], rev: Option<u64>) -> Vec<Value> {
+        merge_unseen(items, &self.recent_added, rev.unwrap_or(self.todo_rev))
     }
 
     /// Tiles sent to the renderer never include GUI parameters or credential
@@ -92,8 +134,46 @@ impl Inner {
             .collect()
     }
 
+    /// Drains recovery warnings raised since the last call (each store reports
+    /// at most once per session).
+    pub fn take_warnings(&mut self) -> Vec<String> {
+        [self.creds.take_warning(), self.todos.take_warning(), self.schedules.take_warning()]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
     pub fn save_config(&mut self, d: &Value) -> Result<(), String> {
         self.config = config::save(&self.config_file, d)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn todo(id: &str) -> Value {
+        json!({ "id": id, "text": id, "completed": false })
+    }
+
+    #[test]
+    fn merge_unseen_restores_only_instances_newer_than_the_client() {
+        let recent = vec![(1, todo("a1")), (2, todo("b2")), (3, todo("c3"))];
+        // The client saw revision 1 (has a1) and saves without b2 and c3.
+        let saved = merge_unseen(&[todo("a1"), todo("x")], &recent, 1);
+        let ids: Vec<&str> = saved.iter().map(|x| x["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["c3", "b2", "a1", "x"]);
+    }
+
+    #[test]
+    fn merge_unseen_keeps_deletions_of_seen_instances() {
+        let recent = vec![(1, todo("a1")), (2, todo("b2"))];
+        // The client is up to date and deleted a1: it must stay deleted.
+        let saved = merge_unseen(&[todo("b2")], &recent, 2);
+        assert_eq!(saved, vec![todo("b2")]);
+        // An instance the client already has is not duplicated.
+        let saved = merge_unseen(&[todo("b2")], &recent, 1);
+        assert_eq!(saved, vec![todo("b2")]);
     }
 }

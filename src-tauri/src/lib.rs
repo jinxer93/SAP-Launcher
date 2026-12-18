@@ -23,7 +23,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
-use state::{notify_todos, AppState, Inner};
+use state::{notify_todos, report_warnings, AppState, Inner};
 
 const SWEEP_EVERY: Duration = Duration::from_secs(10 * 60);
 
@@ -33,9 +33,9 @@ pub fn now_iso() -> String {
 }
 
 /// Messages shown once the window is visible.
-struct StartupNotices {
-    imported: Option<String>,
-    warnings: Vec<String>,
+pub(crate) struct StartupNotices {
+    pub(crate) imported: Option<String>,
+    pub(crate) warnings: Vec<String>,
 }
 
 fn fatal(message: &str) -> ! {
@@ -71,12 +71,12 @@ fn load_state(dir: &Path) -> Result<(Inner, StartupNotices), String> {
     schedules.load();
     warnings.extend(schedules.take_warning());
 
-    let mut inner = Inner { config_file, config: loaded.config, todos, schedules, creds };
+    let mut inner = Inner { config_file, config: loaded.config, todos, schedules, creds, todo_rev: 0, recent_added: Vec::new() };
     inner.run_sweep();
     Ok((inner, StartupNotices { imported, warnings }))
 }
 
-fn show_notices(app: &AppHandle, notices: StartupNotices) {
+pub(crate) fn show_notices(app: &AppHandle, notices: StartupNotices) {
     if notices.imported.is_none() && notices.warnings.is_empty() {
         return;
     }
@@ -96,10 +96,12 @@ fn show_notices(app: &AppHandle, notices: StartupNotices) {
 fn start_sweep_timer(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(SWEEP_EVERY);
-        let payload = app.state::<AppState>().lock().run_sweep();
-        if let Some(p) = payload {
+        let state = app.state::<AppState>();
+        let mut inner = state.lock();
+        if let Some(p) = inner.run_sweep() {
             notify_todos(&app, p);
         }
+        report_warnings(&app, &mut inner);
     });
 }
 
@@ -155,6 +157,7 @@ pub fn run() {
             commands::list_launchers,
             commands::launch,
             commands::list_todos,
+            commands::list_todos_rev,
             commands::save_todos,
             commands::get_display,
             commands::get_settings,
