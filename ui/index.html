@@ -1,0 +1,88 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SAP Launcher</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div><h1>Dashboard</h1><p></p></div>
+  <button id="openSettings" type="button">Settings</button>
+</header>
+
+<main>
+  <section class="launchers">
+    <div class="section-title"><h2>Launchers</h2><input id="search" placeholder="Filter launchers"></div>
+    <div id="tiles" class="tiles"></div>
+    <p id="status" role="status"></p>
+  </section>
+  <aside class="todo-panel">
+    <div class="todo-head"><h2>To-do</h2><button type="button" id="sortDue" class="secondary sort" aria-pressed="false" title="Manual order; drag the grip to reorder">Sort: manual</button></div>
+    <form id="todoForm">
+      <input id="todoText" maxlength="300" placeholder="Add a task" required>
+      <div id="todoDateSlot"></div>
+      <button id="todoAdd">Add</button>
+    </form>
+    <div class="filters">
+      <button type="button" data-filter="open" class="active">Pending</button>
+      <button type="button" data-filter="done">Completed</button>
+      <button type="button" data-filter="all">All</button>
+    </div>
+    <ul id="todos"></ul>
+    <div id="todoFoot" class="todo-foot"></div>
+  </aside>
+</main>
+
+<dialog id="settings">
+  <form method="dialog" id="settingsForm">
+    <div class="dialog-head">
+      <h2>Settings</h2>
+      <div id="settingsConfirm" class="confirm-bar" role="alert" hidden></div>
+	  <p id="settingsStatus" role="status"></p>
+      <div class="dialog-actions">
+        <button type="submit" id="saveSettings" value="default" hidden>Save settings</button>
+        <button type="button" id="closeSettings" class="secondary">Close</button>
+      </div>
+    </div>
+
+    <div class="dialog-body">
+      <section class="card">
+        <div class="section-head"><h3>Credentials</h3><button id="addCredential" type="button">Add credential</button></div>
+        <p class="hint">Encrypted locally with Windows DPAPI. Passwords are never shown again or exported. Leave Password empty when updating to keep the current one.</p>
+        <div id="credentialEditor"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head"><h3>Launcher Tiles</h3><button id="addTile" type="button">Add tile</button></div>
+        <div id="tileNotice" class="notice" role="status" aria-live="polite" hidden></div>
+        <div id="tileEditor"></div>
+      </section>
+
+      <section class="card">
+        <div class="section-head"><h3>Scheduled Tasks</h3><button id="addSchedule" type="button">Add scheduled task</button></div>
+        <p class="hint">Repeating tasks appear at the top of the To-do list when due. Tick an instance to complete only that occurrence; the schedule keeps running.</p>
+        <div id="scheduleEditor"></div>
+      </section>
+
+      <section class="card">
+        <h3>General</h3>
+        <div class="grid">
+          <label class="f s12"><span>SAP shortcut path (sapshcut.exe)</span><div class="path-row"><input id="sapPath" required><button type="button" id="browseSapPath" class="secondary">Browse…</button></div><small id="sapPathCheck" class="sap-check" role="status" aria-live="polite"></small></label>
+          <label class="f s3"><span>Screen width (px)</span><input id="screenW" type="number" min="640" max="16384" placeholder="e.g. 1920"></label>
+          <label class="f s3"><span>Screen height (px)</span><input id="screenH" type="number" min="360" max="16384" placeholder="e.g. 1080"></label>
+          <label class="f s3"><span>UI scale (%)</span><input id="uiScale" type="number" min="50" max="200" placeholder="100"></label>
+          <div class="actions s3"><button type="button" id="detectScreen" class="secondary">Use this screen</button></div>
+        </div>
+        <p class="hint">Physical screen resolution. Tile size, gaps, headings and panel width are calculated from it, together with Windows display scaling. UI scale is an optional extra adjustment (100 = automatic).</p>
+      </section>
+    </div>
+
+  </form>
+</dialog>
+<script src="schedule-date.js"></script>
+<script src="bridge.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
