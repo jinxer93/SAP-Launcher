@@ -1072,10 +1072,10 @@ function syncTime(iso) {
 }
 function syncStatusText(st) {
   if (!st || st.state === 'off') return 'Not set up';
+  // "Last synced …" always leads, so it stays put while the state after it changes.
   const last = st.lastOk ? `Last synced ${syncTime(st.lastOk)}` : '';
-  if (st.state === 'ok') return [last || 'Synced', st.message].filter(Boolean).join(' · ');
-  if (st.state === 'syncing') return ['Syncing…', last].filter(Boolean).join(' · ');
-  return [st.message, last].filter(Boolean).join(' · ');
+  const now = st.state === 'ok' ? st.message : st.state === 'syncing' ? 'Syncing…' : st.message;
+  return [last, now].filter(Boolean).join(' · ') || 'Synced';
 }
 function drawSyncStatus() {
   const st = syncStatus, icon = $('#syncIcon'), text = syncStatusText(st);
@@ -1100,7 +1100,9 @@ function drawSyncCard() {
   $('#setupSync').textContent = syncOn() ? 'Change account…' : 'Set up sync…';
   $('#disableSync').hidden = !syncOn();
   $('#syncNow').disabled = !syncOn();
-  $('#syncAccount').textContent = syncOn() ? `Signed in as ${s.email}. Credentials always stay on this PC.` : SYNC_INTRO;
+  // Signed in: the card speaks for itself, so the intro line is hidden.
+  $('#syncAccount').textContent = SYNC_INTRO;
+  $('#syncAccount').hidden = syncOn();
   drawSyncStatus();
 }
 function syncSetupMsg(t, kind = '') {

@@ -81,9 +81,9 @@ fn agent() -> Agent {
 /// `https://xyz.supabase.co/` -> `https://xyz.supabase.co`. Only https is accepted.
 pub fn normalize_url(url: &str) -> Result<String, String> {
     let u = url.trim().trim_end_matches('/');
-    let host = u.strip_prefix("https://").ok_or("The Supabase URL must start with https://")?;
+    let host = u.strip_prefix("https://").ok_or("The Cloud URL must start with https://")?;
     if host.is_empty() || host.contains(['/', '?', '#', ' ']) {
-        return Err("Enter the Supabase project URL, for example https://abcd.supabase.co".into());
+        return Err("Enter the Cloud URL, for example https://abcd.supabase.co".into());
     }
     Ok(u.to_string())
 }
@@ -148,7 +148,7 @@ impl Client {
                 "invalid_credentials" | "invalid_grant" => CloudError::Auth("Wrong email or password".into()),
                 "email_not_confirmed" => CloudError::Auth("The account's email is not confirmed".into()),
                 "user_banned" => CloudError::Auth("The account is disabled".into()),
-                _ if status == 401 => CloudError::Auth("The publishable key was rejected".into()),
+                _ if status == 401 => CloudError::Auth("The key was rejected".into()),
                 _ => CloudError::Auth(match error_message(&body) {
                     m if m.is_empty() => format!("Sign-in failed ({status})"),
                     m => format!("Sign-in failed: {m}"),

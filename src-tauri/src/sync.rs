@@ -792,7 +792,7 @@ pub fn setup(app: &AppHandle, input: SetupInput) -> Result<Value, String> {
     let key = input.publishable_key.trim().to_string();
     let email = input.email.trim().to_string();
     if key.is_empty() {
-        return Err("Enter the publishable key".into());
+        return Err("Enter the key".into());
     }
     if !email.contains('@') {
         return Err("Enter the account email".into());
@@ -810,7 +810,7 @@ pub fn setup(app: &AppHandle, input: SetupInput) -> Result<Value, String> {
     let account = Account { supabase_url: url, publishable_key: key, email, password };
     let mut client = Client::new(account.clone());
     let remote = client.pull().map_err(|e| match e {
-        CloudError::Offline(m) => format!("Could not reach Supabase: {m}"),
+        CloudError::Offline(m) => format!("Could not reach the cloud: {m}"),
         other => other.to_string(),
     })?;
     if let Some(r) = &remote {
