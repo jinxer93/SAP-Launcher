@@ -83,10 +83,7 @@ impl Inner {
                 crate::applog::warn(&format!("Could not save a scheduled task: {e}"));
                 return None;
             }
-            self.todo_rev += 1;
-            self.recent_added.extend(result.added.iter().map(|x| (self.todo_rev, x.clone())));
-            let excess = self.recent_added.len().saturating_sub(RECENT_LIMIT);
-            self.recent_added.drain(..excess);
+            self.record_added(&result.added);
             if let Err(e) = self.schedules.mark_triggered(&result.last_triggered) {
                 crate::applog::warn(&format!("Could not save scheduled-task state: {e}"));
             }
@@ -98,6 +95,16 @@ impl Inner {
             }
         }
         None
+    }
+
+    /// Bumps the to-do revision for items added behind the renderer's back
+    /// (by the sweep or by cloud sync), so `merge_unseen` can put them back if
+    /// a save based on an older list arrives.
+    pub fn record_added(&mut self, added: &[Value]) {
+        self.todo_rev += 1;
+        self.recent_added.extend(added.iter().map(|x| (self.todo_rev, x.clone())));
+        let excess = self.recent_added.len().saturating_sub(RECENT_LIMIT);
+        self.recent_added.drain(..excess);
     }
 
     /// A renderer save based on revision `rev` cannot contain instances the

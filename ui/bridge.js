@@ -13,6 +13,11 @@
   const call = (cmd, args) => invoke(cmd, args).catch(e => {
     throw e instanceof Error ? e : new Error(typeof e === 'string' ? e : (e && e.message) || String(e));
   });
+  const subscribe = (event, cb) => {
+    let unlisten = null, stopped = false;
+    listen(event, e => cb(e.payload)).then(fn => { if (stopped) fn(); else unlisten = fn; });
+    return () => { stopped = true; if (unlisten) unlisten(); };
+  };
   window.dashboard = {
     listLaunchers: () => call('list_launchers'),
     launch: id => call('launch', { id }),
@@ -35,6 +40,13 @@
     pickSapPath: () => call('pick_sap_path'),
     listCredentials: () => call('list_credentials'),
     saveCredential: d => call('save_credential', { d }),   // { id, label, username, password }
-    removeCredential: id => call('remove_credential', { id })
+    removeCredential: id => call('remove_credential', { id }),
+    // Cloud sync (v0.7.0)
+    getSyncStatus: () => call('get_sync_status'),
+    syncNow: () => call('sync_now'),
+    setupSync: d => call('setup_sync', { d }),   // { supabaseUrl, publishableKey, email, password, mode }
+    disableSync: () => call('disable_sync'),
+    onSyncStatus: cb => subscribe('sync:status', cb),
+    onLaunchersChanged: cb => subscribe('launchers:changed', cb)
   };
 })();

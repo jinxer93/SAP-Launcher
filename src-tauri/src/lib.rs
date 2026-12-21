@@ -1,6 +1,7 @@
 //! SAP Launcher Dashboard: Tauri backend.
 
 pub mod applog;
+pub mod cloud;
 mod commands;
 pub mod config;
 pub mod credentials;
@@ -12,6 +13,7 @@ pub mod scheduler;
 pub mod schedules;
 mod state;
 pub mod storage;
+mod sync;
 pub mod todos;
 pub mod util;
 
@@ -101,6 +103,7 @@ fn start_sweep_timer(app: AppHandle) {
         let mut inner = state.lock();
         if let Some(p) = inner.run_sweep() {
             notify_todos(&app, p);
+            sync::mark_dirty(&app);
         }
         report_warnings(&app, &mut inner);
     });
@@ -129,6 +132,8 @@ pub fn run() {
             let (inner, startup) = load_state(&dir).unwrap_or_else(|e| fatal(&e));
             app.manage(AppState(Mutex::new(inner)));
             start_sweep_timer(app.handle().clone());
+            // Local data is already loaded; the first cloud pull runs in the background.
+            sync::start(app.handle(), dir.clone());
             // The window is created hidden so it does not flash at its default size.
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.maximize();
@@ -169,6 +174,10 @@ pub fn run() {
             commands::list_credentials,
             commands::save_credential,
             commands::remove_credential,
+            commands::get_sync_status,
+            commands::sync_now,
+            commands::setup_sync,
+            commands::disable_sync,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

@@ -43,6 +43,8 @@ This produces two files in `dist\`:
 | `src-tauri/src/launch.rs` | sapshcut path check and launch |
 | `src-tauri/src/electron_import.rs` | One-time import from the Electron version |
 | `src-tauri/src/applog.rs` | `sap-launcher.log` in the data folder |
+| `src-tauri/src/cloud.rs`, `sync.rs` | Cloud sync (v0.7.0): Supabase client, 3-way merge, background worker |
+| `supabase/sap_launcher.sql` | One-time Supabase setup for cloud sync |
 
 ## Data and migration from the Electron version
 Data lives in `%APPDATA%\in.local.saplauncherdashboard`. On first start, when that folder has no
@@ -75,6 +77,38 @@ tools. Prefer SAP Secure Login/SNC or SAP GUI SSO when available.
 - Settings opens as a full page instead of a pop-up over the dashboard (content centred, up to 80rem wide).
 - Tiles take **Application server** and **Instance** instead of a raw GUI parameter string; they are stored as `/H/<server>/S/32<instance>` (instance 01 = port 3201).
 - **Save settings** keeps Settings open and confirms with "Settings saved" in its header, like a credential's own Save.
+
+## Version 0.7.0: cloud sync
+Tiles, to-dos, scheduled tasks and (optionally) screen settings and the SAP path follow you across PCs
+through one JSON document per Supabase user. The cloud copy doubles as the backup. **Credentials never
+leave the PC** (DPAPI); a tile new to a PC links itself to a local credential with the same label, or
+asks for one as before.
+
+**One-time setup**
+1. In the Supabase dashboard (Authentication › Users › Add user), create the sync account, e.g.
+   `sync@example.com`, and tick *Auto Confirm User*.
+2. In the SQL editor, run `supabase/sap_launcher.sql`. It adds the table `sap_launcher_sync` (one row
+   per user, RLS: own row only) and the function `sap_launcher_push` (writes with a revision check).
+   It changes nothing that exists.
+3. In the app: Settings › Cloud sync › **Set up sync…**: project URL, publishable key, email and
+   password. The password is stored DPAPI-encrypted in `cloud.local.json` in the data folder and is
+   never shown again. If the cloud already has data, choose **Merge both**, **Use cloud copy** or
+   **Replace cloud with this PC**.
+
+**How it behaves**
+- Local files stay the working copy: the app starts from them, offline included, and pulls in the
+  background.
+- Every save is pushed about 3 s later; other PCs' changes are pulled every 10 minutes, at start and on
+  **Sync now**. Without a connection it retries silently every 5 minutes.
+- Changes are merged per item: a change on one PC wins; if both PCs changed the same item, the cloud
+  copy is kept (the status line says how many). Deleting on one PC deletes everywhere unless the other
+  PC edited that item meanwhile.
+- The cloud icon left of **Settings** shows the state: tick = synced, pulsing = syncing,
+  struck through = offline, `!` = error (hover for details). It is hidden when sync is not set up.
+- The checkboxes under Cloud sync choose what this PC syncs; unticked items stay on this PC only
+  (screen settings and the SAP path are local by default; tile order can be per PC too).
+- `cloud-sync.json` in the data folder holds the last agreed copy used for merging. **Turn off sync**
+  removes both files on this PC; the cloud copy stays.
 
 ## Version 0.2
 Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPAPI-encrypted credentials for each SAP system/client key. Credentials remain local under Electron userData and are never exported.

@@ -14,6 +14,16 @@ header{background:#102a43;color:#fff;padding:1rem 1.75rem;display:flex;justify-c
 h1{font-size:var(--h1)}
 header p{opacity:.75;margin-top:.25rem}
 #openSettings{background:#fff;color:#102a43}
+.head-actions{display:flex;align-items:center;gap:.9rem}
+/* Cloud sync state: a quiet glyph, not a control. */
+.sync-icon{display:inline-flex;line-height:0;color:#9fb3c8;opacity:.85}
+.sync-icon[hidden]{display:none}
+.sync-icon .si-ok,.sync-icon .si-err,.sync-icon .si-off{display:none}
+.sync-icon[data-state="ok"] .si-ok,.sync-icon[data-state="error"] .si-err,.sync-icon[data-state="offline"] .si-off{display:inline}
+.sync-icon[data-state="offline"],.sync-icon[data-state="error"]{opacity:.6}
+.sync-icon[data-state="syncing"] svg{animation:sync-pulse 1.6s ease-in-out infinite}
+@keyframes sync-pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.sync-icon[data-state="syncing"] svg{animation:none;opacity:.6}}
 
 main{display:grid;grid-template-columns:minmax(0,1fr) var(--panel-w);min-height:0}
 .launchers{padding:var(--pad);display:flex;flex-direction:column;min-height:0;min-width:0}
@@ -107,6 +117,16 @@ dialog::backdrop{background:transparent}
 .check{display:flex;align-items:center;gap:.4rem;font-size:.95rem}
 button:disabled{opacity:.45;cursor:not-allowed;transform:none}
 
+.sync-prefs{display:flex;align-items:center;gap:.5rem 1.25rem;flex-wrap:wrap;margin-top:.5rem}
+.sync-prefs-label{font-size:.8rem;font-weight:600;color:#486581}
+.sync-prefs input[type="checkbox"]{width:18px;height:18px;margin:0;accent-color:#1677b8;cursor:pointer}
+.sync-prefs input:disabled{cursor:not-allowed}
+.sync-prefs .check:has(input:disabled){color:#8a99a8}
+.sync-status-row{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-top:.25rem}
+#syncStatusText{font-size:.88rem;color:#52677d}
+#syncStatusText.err{color:#c53030;font-weight:600}
+#syncSetup .actions{margin-top:.6rem}
+#syncSetupMsg:empty{display:none}
 .path-row{display:flex;align-items:center;gap:.5rem;min-width:0}
 .path-row input{flex:1;min-width:0}
 .path-row button{font-size:1rem}

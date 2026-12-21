@@ -448,7 +448,8 @@ const numOrNull = v => (String(v).trim() === '' ? null : Math.round(Number(v)));
 const configSnapshot = () => JSON.stringify({
   sapshcutPath: $('#sapPath').value.trim(),
   display: { screenWidth: numOrNull($('#screenW').value), screenHeight: numOrNull($('#screenH').value), uiScale: numOrNull($('#uiScale').value) },
-  launchers: settingsData.launchers
+  launchers: settingsData.launchers,
+  syncPrefs: readSyncPrefs()
 });
 const credsSnapshot = () => JSON.stringify(settingsData.credentials
   .map(c => ({ id: c.id, label: c.label, userId: c.userId, password: c.password }))
@@ -490,6 +491,7 @@ function drawSettings() {
   drawTiles();
   drawCredentials();
   drawSchedules();
+  drawSyncCard();
   syncSaveButton();
 }
 
@@ -886,7 +888,7 @@ function closeSettings() {
   return false;
 }
 
-$('#openSettings').onclick = async () => {
+async function loadSettings() {
   const s = await window.dashboard.getSettings();
   settingsData = {
     ...s,
@@ -897,9 +899,13 @@ $('#openSettings').onclick = async () => {
   clearTileUndo();
   confirmingTileId = null; confirmingCredId = null; confirmingScheduleId = null; confirmingClose = false;
   hideCloseConfirm();
+  closeSyncSetup();
   drawSettings();
   rebaseAll();
   syncSaveButton();
+}
+$('#openSettings').onclick = async () => {
+  await loadSettings();
   $('#settings').showModal();
   checkSapPath();
 };
@@ -997,8 +1003,10 @@ $('#settingsForm').onsubmit = async e => {
       }
     }
     if (credsSaved) { drawCredentials(); drawTiles(); }
-    const { credentials, ...config } = settingsData;
+    const { credentials, sync, ...config } = settingsData;
+    if (sync?.email) config.syncPrefs = readSyncPrefs();
     const res = await window.dashboard.saveSettings(config);
+    if (sync?.email) sync.prefs = config.syncPrefs;
     display = res.display; applyScale();
     if (Array.isArray(res.todos)) { todos = res.todos; renderTodos(); }
     launchers = await window.dashboard.listLaunchers(); renderLaunchers();
@@ -1043,6 +1051,174 @@ $('#browseSapPath').onclick = async () => {
     await checkSapPath();
   }
 };
+
+/* ---------- Cloud sync ---------- */
+let syncStatus = null, syncBusy = false;
+const SYNC_INTRO = $('#syncAccount').textContent;
+const syncPrefInputs = () => [...document.querySelectorAll('#syncPrefs [data-pref]')];
+function readSyncPrefs() {
+  const o = {};
+  syncPrefInputs().forEach(i => { o[i.dataset.pref] = i.checked; });
+  return o;
+}
+const syncOn = () => Boolean(settingsData?.sync?.email);
+function syncTime(iso) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d)) return '';
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString()
+    ? time
+    : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`;
+}
+function syncStatusText(st) {
+  if (!st || st.state === 'off') return 'Not set up';
+  // "Last synced …" always leads, so it stays put while the state after it changes.
+  const last = st.lastOk ? `Last synced ${syncTime(st.lastOk)}` : '';
+  const now = st.state === 'ok' ? st.message : st.state === 'syncing' ? 'Syncing…' : st.message;
+  return [last, now].filter(Boolean).join(' · ') || 'Synced';
+}
+function drawSyncStatus() {
+  const st = syncStatus, icon = $('#syncIcon'), text = syncStatusText(st);
+  icon.hidden = !st || st.state === 'off';
+  icon.dataset.state = st ? st.state : 'off';
+  icon.title = `Cloud sync: ${text}`;
+  icon.setAttribute('aria-label', icon.title);
+  const el = $('#syncStatusText');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('err', Boolean(st && st.state === 'error'));
+}
+function syncPrefsAvailability() {
+  const on = syncOn();
+  const tiles = $('#syncPrefs [data-pref="tiles"]').checked;
+  syncPrefInputs().forEach(i => { i.disabled = !on || (i.dataset.pref === 'tileOrder' && !tiles); });
+}
+function drawSyncCard() {
+  const s = settingsData.sync || {};
+  syncPrefInputs().forEach(i => { i.checked = Boolean(s.prefs && s.prefs[i.dataset.pref]); });
+  syncPrefsAvailability();
+  $('#setupSync').textContent = syncOn() ? 'Change account…' : 'Set up sync…';
+  $('#disableSync').hidden = !syncOn();
+  $('#syncNow').disabled = !syncOn();
+  // Signed in: the card speaks for itself, so the intro line is hidden.
+  $('#syncAccount').textContent = SYNC_INTRO;
+  $('#syncAccount').hidden = syncOn();
+  drawSyncStatus();
+}
+function syncSetupMsg(t, kind = '') {
+  const el = $('#syncSetupMsg');
+  el.textContent = t || '';
+  el.className = 'sap-check' + (kind ? ' ' + kind : '');
+}
+function closeSyncSetup() {
+  $('#syncSetup').hidden = true;
+  $('#syncPassword').value = '';
+  $('#syncChoice').hidden = true;
+  $('#syncChoice').innerHTML = '';
+  $('#syncConnect').hidden = false;
+  syncSetupMsg('');
+}
+function setSyncBusy(on) {
+  syncBusy = on;
+  ['#syncConnect', '#syncCancel', '#setupSync', '#disableSync'].forEach(sel => { $(sel).disabled = on; });
+  $('#syncChoice').querySelectorAll('button').forEach(b => { b.disabled = on; });
+}
+async function connectSync(mode) {
+  if (syncBusy) return;
+  const d = {
+    supabaseUrl: $('#syncUrl').value.trim(),
+    publishableKey: $('#syncKey').value.trim(),
+    email: $('#syncEmail').value.trim(),
+    password: $('#syncPassword').value,
+    mode: mode || null
+  };
+  setSyncBusy(true);
+  syncSetupMsg('Connecting…');
+  try {
+    const r = await window.dashboard.setupSync(d);
+    if (r && r.needsChoice) {
+      syncSetupMsg('');
+      showSyncChoice(r);
+      return;
+    }
+    settingsData.sync = { ...(settingsData.sync || {}), email: d.email, supabaseUrl: d.supabaseUrl.replace(/\/+$/, ''), publishableKey: d.publishableKey };
+    // Ticking the preferences now enabled must not mark Settings as changed.
+    const before = settingsDirty();
+    closeSyncSetup();
+    drawSyncCard();
+    if (!before) rebaseAll();
+    syncSaveButton();
+    settingsMsg('Cloud sync connected', 'ok', 4000);
+    $('#syncNow').focus();
+  } catch (e) {
+    syncSetupMsg(errText(e), 'err');
+  } finally {
+    setSyncBusy(false);
+  }
+}
+function showSyncChoice(r) {
+  const bar = $('#syncChoice');
+  const from = [r.device ? `from ${r.device}` : '', r.updatedAt ? `saved ${syncTime(r.updatedAt)}` : ''].filter(Boolean).join(', ');
+  bar.innerHTML = `<span>The cloud already has SAP Launcher data${from ? ` (${esc(from)})` : ''}. How should this PC start?</span>` +
+    '<button type="button" data-mode="merge">Merge both</button>' +
+    '<button type="button" class="secondary" data-mode="cloud">Use cloud copy</button>' +
+    '<button type="button" class="danger" data-mode="local">Replace cloud with this PC</button>';
+  bar.hidden = false;
+  $('#syncConnect').hidden = true;   // pick one of the choices (or Cancel)
+  bar.querySelectorAll('[data-mode]').forEach(b => { b.onclick = () => connectSync(b.dataset.mode); });
+  bar.querySelector('[data-mode="merge"]').focus();
+}
+$('#setupSync').onclick = () => {
+  const s = settingsData.sync || {};
+  $('#syncUrl').value = s.supabaseUrl || '';
+  $('#syncKey').value = s.publishableKey || '';
+  $('#syncEmail').value = s.email || '';
+  $('#syncPassword').value = '';
+  $('#syncPassword').placeholder = syncOn() ? 'Leave empty to keep the saved password' : '';
+  $('#syncChoice').hidden = true;
+  $('#syncConnect').hidden = false;
+  syncSetupMsg('');
+  $('#syncSetup').hidden = false;
+  (syncOn() ? $('#syncPassword') : $('#syncUrl')).focus();
+};
+$('#syncCancel').onclick = () => { closeSyncSetup(); $('#setupSync').focus(); };
+$('#syncConnect').onclick = () => connectSync(null);
+// Enter in the setup fields connects instead of submitting Save settings.
+$('#syncSetup').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); connectSync(null); }
+});
+$('#syncPrefs').addEventListener('change', syncPrefsAvailability);
+$('#syncNow').onclick = async () => {
+  try { syncStatus = await window.dashboard.syncNow(); drawSyncStatus(); }
+  catch (e) { settingsMsg(errText(e), 'err', 8000); }
+};
+$('#disableSync').onclick = async () => {
+  try {
+    syncStatus = await window.dashboard.disableSync();
+    settingsData.sync = { ...(settingsData.sync || {}), email: null };
+    const before = settingsDirty();
+    closeSyncSetup();
+    drawSyncCard();
+    if (!before) rebaseAll();
+    syncSaveButton();
+    settingsMsg('Cloud sync is off on this PC. The cloud copy was kept.', 'ok', 5000);
+    $('#setupSync').focus();
+  } catch (e) { settingsMsg(errText(e), 'err', 8000); }
+};
+window.dashboard.onSyncStatus?.(st => { syncStatus = st; drawSyncStatus(); });
+// Tiles or settings changed on another PC.
+window.dashboard.onLaunchersChanged?.(async () => {
+  display = await window.dashboard.getDisplay(); applyScale();
+  launchers = await window.dashboard.listLaunchers(); renderLaunchers();
+  if (!$('#settings').open || savingSettings) return;
+  if (!settingsDirty() && $('#syncSetup').hidden) {
+    await loadSettings();
+    checkSapPath();
+    settingsMsg('Updated from another PC', 'ok', 4000);
+  } else {
+    settingsMsg('Tiles or settings changed on another PC; Save settings will overwrite those changes', 'err', 0);
+  }
+});
 
 /* ---------- Wiring ---------- */
 $('#settings').addEventListener('close', () => {
@@ -1094,8 +1270,13 @@ window.dashboard.onTodosChanged?.(payload => {
     // Keep the local object for rows that still exist (so ticks/edits that are
     // mid-save are not rolled back by the pushed snapshot), and adopt the pushed
     // membership/order so newly created scheduled instances appear.
+    // A cloud sync payload carries edits made on another PC: copy them into
+    // the local objects (keeping identities, like mergeSavedTodos).
     const local = new Map(todos.map(t => [t.id, t]));
-    todos = payload.items.map(s => local.get(s.id) || s);
+    todos = payload.items.map(s => {
+      const cur = local.get(s.id);
+      return cur ? (payload.cloud ? Object.assign(cur, s) : cur) : s;
+    });
     todoSaveVersion++;                  // don't let an in-flight save overwrite this push
     if (todoSaving) todoDirty = true;   // re-persist this state once that save finishes
     renderTodos();
@@ -1109,6 +1290,7 @@ window.dashboard.onTodosChanged?.(payload => {
   display = await window.dashboard.getDisplay(); applyScale();
   launchers = await window.dashboard.listLaunchers();
   todos = await window.dashboard.listTodos();
+  syncStatus = await window.dashboard.getSyncStatus().catch(() => null); drawSyncStatus();
   renderLaunchers(); renderTodos();
   $('#tiles .tile')?.focus();   // Enter on start launches the first tile
 })();

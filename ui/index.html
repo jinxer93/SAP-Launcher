@@ -9,7 +9,17 @@
 <body>
 <header>
   <div><h1>Dashboard</h1><p></p></div>
-  <button id="openSettings" type="button">Settings</button>
+  <div class="head-actions">
+    <span id="syncIcon" class="sync-icon" role="img" aria-label="Cloud sync" hidden>
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M7 18.5h10.25a4.25 4.25 0 0 0 .5-8.47A6 6 0 0 0 6.2 9.4 4.6 4.6 0 0 0 7 18.5z"/>
+        <path class="si-ok" d="M9.6 14l1.8 1.8 3.4-3.6"/>
+        <path class="si-err" d="M12 11.2v2.6M12 16.1v.01"/>
+        <path class="si-off" d="M4 4.5l16 15"/>
+      </svg>
+    </span>
+    <button id="openSettings" type="button">Settings</button>
+  </div>
 </header>
 
 <main>
@@ -76,6 +86,33 @@
           <div class="actions s3"><button type="button" id="detectScreen" class="secondary">Use this screen</button></div>
         </div>
         <p class="hint">Physical screen resolution. Tile size, gaps, headings and panel width are calculated from it, together with Windows display scaling. UI scale is an optional extra adjustment (100 = automatic).</p>
+      </section>
+
+      <section class="card" id="syncCard">
+        <div class="section-head"><h3>Cloud sync</h3><div class="actions"><button type="button" id="disableSync" class="secondary" hidden>Turn off sync</button><button type="button" id="setupSync">Set up sync…</button></div></div>
+        <p id="syncAccount" class="hint">Keeps tiles, to-dos and scheduled tasks the same on every PC signed in to the same cloud account. The cloud copy is also your backup. Credentials always stay on this PC.</p>
+        <div id="syncSetup" class="row-card" hidden>
+          <div class="grid">
+            <label class="f s6"><span>Cloud URL</span><input id="syncUrl" placeholder="https://xxxx.supabase.co" autocomplete="off" spellcheck="false"></label>
+            <label class="f s6"><span>Key</span><input id="syncKey" autocomplete="off" spellcheck="false"></label>
+            <label class="f s6"><span>Email</span><input id="syncEmail" type="email" autocomplete="off" spellcheck="false"></label>
+            <label class="f s6"><span>Password</span><input id="syncPassword" type="password" autocomplete="new-password"></label>
+          </div>
+          <div id="syncChoice" class="confirm-bar" role="alert" hidden></div>
+          <p id="syncSetupMsg" class="sap-check" role="status" aria-live="polite"></p>
+          <div class="actions"><button type="button" id="syncCancel" class="secondary">Cancel</button><button type="button" id="syncConnect">Connect</button></div>
+        </div>
+        <div id="syncPrefs" class="sync-prefs" role="group" aria-label="What to sync">
+          <span class="sync-prefs-label">What to sync:</span>
+          <label class="check"><input type="checkbox" data-pref="tiles"> Tiles</label>
+          <label class="check"><input type="checkbox" data-pref="tileOrder"> Tile order</label>
+          <label class="check"><input type="checkbox" data-pref="todos"> To-dos</label>
+          <label class="check"><input type="checkbox" data-pref="schedules"> Scheduled tasks</label>
+          <label class="check"><input type="checkbox" data-pref="sapPath"> SAP shortcut path</label>
+          <label class="check"><input type="checkbox" data-pref="display"> Screen settings</label>
+        </div>
+        <p class="hint">Unticked items stay on this PC only.</p>
+        <div class="sync-status-row"><span id="syncStatusText" role="status" aria-live="polite"></span><button type="button" id="syncNow" class="secondary">Sync now</button></div>
       </section>
     </div>
 
