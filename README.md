@@ -41,20 +41,15 @@ This produces two files in `dist\`:
 | `src-tauri/src/schedules.rs`, `scheduler.rs`, `schedule_date.rs` | Scheduled tasks (`schedule-service.js`, `scheduler.js`, `shared/schedule-date.js`) |
 | `src-tauri/src/storage/safe_fs.rs` | Atomic writes, `.bak`, `.corrupt-*` (`storage/safe-fs.js`) |
 | `src-tauri/src/launch.rs` | sapshcut path check and launch |
-| `src-tauri/src/electron_import.rs` | One-time import from the Electron version |
 | `src-tauri/src/applog.rs` | `sap-launcher.log` in the data folder |
 | `src-tauri/src/cloud.rs`, `sync.rs`, `http.rs` | Cloud sync: Supabase client, 3-way merge, background worker, WinHTTP transport |
 | `supabase/sap_launcher.sql` | One-time Supabase setup for cloud sync |
 
-## Data and migration from the Electron version
-Data lives in `%APPDATA%\in.local.saplauncherdashboard`. On first start, when that folder has no
-`launchers.json`, the app imports `launchers.json`, `todos.json` and `schedules.json` from the
-Electron folder (`%APPDATA%\sap-launcher-dashboard`).
-
-Stored credentials are imported too. Electron's safeStorage key is read from its `Local State`, each
-user ID and password is decrypted, and both are re-encrypted with Windows DPAPI
-(`credentials.enc.json`, schemaVersion 3). Any credential that cannot be decrypted keeps its label;
-the import dialog lists it so it can be re-entered in Settings. The Electron folder is never modified.
+## Data
+Data lives in `%APPDATA%\in.local.saplauncherdashboard`. On first start, `launchers.json` is created
+from the bundled defaults (`config/launchers.json`): the standard sapshcut path
+`C:\Program Files\SAP\FrontEnd\SAPgui\sapshcut.exe`, automatic screen settings, and one logon tile
+each for Production (RP1), Quality (RQ1) and Development (RD1), client 500.
 
 Credentials are entered in Settings and are not written to the launcher JSON file. Note: sapshcut
 requires credentials as arguments, so they can be transiently visible to local process-inspection
@@ -77,6 +72,15 @@ tools. Prefer SAP Secure Login/SNC or SAP GUI SSO when available.
 - Settings opens as a full page instead of a pop-up over the dashboard (content centred, up to 80rem wide).
 - Tiles take **Application server** and **Instance** instead of a raw GUI parameter string; they are stored as `/H/<server>/S/32<instance>` (instance 01 = port 3201).
 - **Save settings** keeps Settings open and confirms with "Settings saved" in its header, like a credential's own Save.
+
+## Version 0.7.2
+- Credentials: the **Show** button next to Password is removed. A saved password is never loaded back,
+  so there was nothing to show; while typing, the field's own eye icon reveals it.
+- Cloud sync defaults for a new setup: **Tile order** unticked, **SAP shortcut path** ticked.
+- New starter tiles for fresh installs: Production, Quality and Development (logon, client 500,
+  current application servers), with automatic screen settings.
+- RQ1 tiles default to the amber accent (was blue).
+- The one-time import from the old Electron version is removed (the Electron app is retired).
 
 ## Version 0.7.1
 - Cloud sync connects through WinHTTP, the Windows HTTP stack, so it reaches the internet the same
@@ -115,7 +119,8 @@ asks for one as before.
 - The cloud icon left of **Settings** shows the state: tick = synced, pulsing = syncing,
   struck through = offline, `!` = error (hover for details). It is hidden when sync is not set up.
 - The checkboxes under Cloud sync choose what this PC syncs; unticked items stay on this PC only
-  (screen settings and the SAP path are local by default; tile order can be per PC too).
+  (by default tile order and screen settings stay local and the SAP path syncs; a synced SAP path is
+  only applied on a PC where that file exists).
 - `cloud-sync.json` in the data folder holds the last agreed copy used for merging. **Turn off sync**
   removes both files on this PC; the cloud copy stays.
 

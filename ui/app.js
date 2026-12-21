@@ -16,7 +16,7 @@ function setStatus(text, kind = '', clearMs = 0) {
   }, clearMs);
 }
 
-const ACCENT_DEFAULTS = { RP1: 'red', RQ1: 'blue', RD1: 'green' };
+const ACCENT_DEFAULTS = { RP1: 'red', RQ1: 'amber', RD1: 'green' };
 const ACCENT_OPTIONS = [['red', 'Red'], ['amber', 'Amber'], ['green', 'Green'], ['blue', 'Blue'], ['purple', 'Purple'], ['slate', 'Slate']];
 const DEFAULT_ACCENT = 'slate';
 const accentOf = x => x.accent || ACCENT_DEFAULTS[x.system] || DEFAULT_ACCENT;
@@ -685,7 +685,7 @@ function drawCredentials() {
       `<div class="cred-grid">` +
         field('cred-field cred-label', 'Label', `<input data-k="label" value="${esc(c.label)}" placeholder="e.g. RP1 production" maxlength="40">`) +
         field('cred-field cred-user', 'User ID', `<input data-k="userId" value="${esc(c.userId)}" placeholder="User ID" autocomplete="off">`) +
-        `<label class="f cred-field cred-password"><span>Password</span><div class="pw-row"><input data-k="password" type="password" value="${esc(c.password)}" placeholder="${c.saved ? 'Leave empty to keep current' : 'Password'}" autocomplete="new-password"><button type="button" class="secondary pw-toggle" aria-label="Show password" aria-pressed="false">Show</button></div></label>` +
+        `<label class="f cred-field cred-password"><span>Password</span><input data-k="password" type="password" value="${esc(c.password)}" placeholder="${c.saved ? 'Leave empty to keep current' : 'Password'}" autocomplete="new-password"></label>` +
         `<div class="actions cred-actions"><span class="cred-state"></span><button type="button" class="credSave">${c.saved ? 'Update' : 'Save'}</button><button type="button" class="delete credRemove" ${confirming ? 'disabled' : ''}>Remove</button></div>` +
       `</div>` +
       (confirming ? `<div class="confirm-bar"><span>Remove ${c.saved ? `saved credential “${esc(c.savedLabel)}”` : 'this unsaved credential'}?` +
@@ -701,15 +701,6 @@ function drawCredentials() {
     };
     row.querySelectorAll('[data-k]').forEach(el => el.addEventListener('input', () => { c[el.dataset.k] = el.value; refresh(); }));
     refresh();
-
-    const pw = row.querySelector('[data-k="password"]'), toggle = row.querySelector('.pw-toggle');
-    toggle.onclick = () => {
-      const show = pw.type === 'password';
-      pw.type = show ? 'text' : 'password';
-      toggle.textContent = show ? 'Hide' : 'Show';
-      toggle.setAttribute('aria-pressed', String(show));
-      toggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-    };
 
     row.querySelector('.credSave').onclick = async () => {
       try {

@@ -55,7 +55,7 @@ pub fn notify_todos(app: &AppHandle, payload: Value) {
 pub fn report_warnings(app: &AppHandle, inner: &mut Inner) {
     let warnings = inner.take_warnings();
     if !warnings.is_empty() {
-        crate::show_notices(app, crate::StartupNotices { imported: None, warnings });
+        crate::show_notices(app, crate::StartupNotices { warnings });
     }
 }
 

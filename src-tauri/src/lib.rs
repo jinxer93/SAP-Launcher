@@ -6,7 +6,6 @@ mod commands;
 pub mod config;
 pub mod credentials;
 pub mod dpapi;
-pub mod electron_import;
 pub mod http;
 pub mod launch;
 pub mod schedule_date;
@@ -18,7 +17,7 @@ mod sync;
 pub mod todos;
 pub mod util;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -38,7 +37,6 @@ pub fn now_iso() -> String {
 
 /// Messages shown once the window is visible.
 pub(crate) struct StartupNotices {
-    pub(crate) imported: Option<String>,
     pub(crate) warnings: Vec<String>,
 }
 
@@ -55,9 +53,6 @@ fn fatal(message: &str) -> ! {
 
 /// Loads every store, collecting recovery warnings (mirrors app.whenReady in main.js).
 fn load_state(dir: &Path) -> Result<(Inner, StartupNotices), String> {
-    let appdata = std::env::var_os("APPDATA").map(PathBuf::from).or_else(|| dir.parent().map(Path::to_path_buf));
-    let imported = appdata.and_then(|a| electron_import::run(dir, &a));
-
     let mut warnings = Vec::new();
     let mut creds = credentials::CredentialStore::new(dir.join("credentials.enc.json"));
     let ids = creds.ids();
@@ -77,23 +72,18 @@ fn load_state(dir: &Path) -> Result<(Inner, StartupNotices), String> {
 
     let mut inner = Inner { config_file, config: loaded.config, todos, schedules, creds, todo_rev: 0, recent_added: Vec::new() };
     inner.run_sweep();
-    Ok((inner, StartupNotices { imported, warnings }))
+    Ok((inner, StartupNotices { warnings }))
 }
 
 pub(crate) fn show_notices(app: &AppHandle, notices: StartupNotices) {
-    if notices.imported.is_none() && notices.warnings.is_empty() {
+    if notices.warnings.is_empty() {
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        if let Some(msg) = notices.imported {
-            app.dialog().message(msg).title("Data imported").kind(MessageDialogKind::Info).blocking_show();
-        }
-        if !notices.warnings.is_empty() {
-            // A damaged file is recovered automatically; tell the user where the copy went.
-            let msg = format!("SAP Launcher found a problem with its saved data.\n\n{}", notices.warnings.join("\n\n"));
-            app.dialog().message(msg).title("Saved data was recovered").kind(MessageDialogKind::Warning).blocking_show();
-        }
+        // A damaged file is recovered automatically; tell the user where the copy went.
+        let msg = format!("SAP Launcher found a problem with its saved data.\n\n{}", notices.warnings.join("\n\n"));
+        app.dialog().message(msg).title("Saved data was recovered").kind(MessageDialogKind::Warning).blocking_show();
     });
 }
 

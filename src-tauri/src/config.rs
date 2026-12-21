@@ -27,7 +27,7 @@ const ACCENTS: [&str; 6] = ["red", "amber", "green", "blue", "purple", "slate"];
 fn default_accent(system: &str) -> &'static str {
     match system {
         "RP1" => "red",
-        "RQ1" => "blue",
+        "RQ1" => "amber",
         "RD1" => "green",
         _ => "slate",
     }
@@ -290,9 +290,10 @@ mod tests {
     fn bundled_defaults_validate() {
         let c = validate(&bundled()).unwrap();
         assert_eq!(c.launchers.len(), 3);
-        assert_eq!(c.launchers[0].accent, "red");
-        assert_eq!(c.launchers[1].accent, "green");
-        assert_eq!(c.launchers[0].group, "SAP Clients");
+        let accents: Vec<&str> = c.launchers.iter().map(|x| x.accent.as_str()).collect();
+        assert_eq!(accents, ["red", "amber", "green"]);
+        assert!(c.launchers.iter().all(|x| x.group == "SAP Clients" && x.transaction.is_none() && x.gui_parm.is_some()));
+        assert_eq!(c.display, Display { screen_width: None, screen_height: None, ui_scale: 100 }, "screen settings are automatic");
         let text = serde_json::to_string(&c).unwrap();
         assert!(text.contains("\"order\":1,"), "order stays an integer: {text}");
     }

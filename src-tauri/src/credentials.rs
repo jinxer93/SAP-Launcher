@@ -5,8 +5,7 @@
 //! Passwords are never returned to the renderer.
 //!
 //! File format (schemaVersion 3): `{ items: { <id>: { label, user, password, updatedAt } } }`
-//! where `user` and `password` are base64 DPAPI blobs. Older Electron files
-//! (schema 1/2, safeStorage blobs) are converted by `electron_import`.
+//! where `user` and `password` are base64 DPAPI blobs.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

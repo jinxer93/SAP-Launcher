@@ -1,6 +1,6 @@
 [package]
 name = "sap-launcher"
-version = "0.7.1"
+version = "0.7.2"
 description = "SAP Launcher Dashboard"
 authors = ["Jinxer"]
 edition = "2021"
@@ -25,7 +25,6 @@ regex = { version = "1", default-features = false, features = ["std", "unicode-p
 uuid = { version = "1", features = ["v4"] }
 zeroize = { version = "1", features = ["zeroize_derive"] }
 base64 = "0.22"
-aes-gcm = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [

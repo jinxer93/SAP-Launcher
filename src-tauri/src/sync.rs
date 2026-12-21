@@ -52,7 +52,9 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Prefs { tiles: true, tile_order: true, todos: true, schedules: true, display: false, sap_path: false }
+        // Tile order and screen settings usually differ per PC; the SAP path is the
+        // same org-wide install path (a remote path missing here is never applied).
+        Prefs { tiles: true, tile_order: false, todos: true, schedules: true, display: false, sap_path: true }
     }
 }
 
@@ -1127,7 +1129,7 @@ mod tests {
 
     #[test]
     fn local_only_categories_are_neither_applied_nor_pushed() {
-        let prefs = Prefs { todos: false, tile_order: false, ..Prefs::default() };
+        let prefs = Prefs { todos: false, tile_order: false, sap_path: false, ..Prefs::default() };
         let local = view(vec![t("b", "B"), t("a", "A")], vec![json!({ "id": "1", "text": "mine" })], "C:\\here.exe");
         let cloud = view(vec![t("a", "A"), t("b", "B"), t("c", "C")], vec![json!({ "id": "9", "text": "theirs" })], "C:\\there.exe");
         let base = view(vec![t("a", "A"), t("b", "B")], vec![], "C:\\there.exe");
@@ -1136,7 +1138,7 @@ mod tests {
         assert_eq!(ids(list(&out.push, "launchers")), ["a", "b", "c"], "cloud tile order kept");
         assert_eq!(list(&out.apply, "todos")[0]["text"], "mine");
         assert_eq!(list(&out.push, "todos")[0]["text"], "theirs");
-        assert_eq!(setting(&out.apply, "sapshcutPath"), "C:\\here.exe", "SAP path is local by default");
+        assert_eq!(setting(&out.apply, "sapshcutPath"), "C:\\here.exe", "SAP path kept local when unticked");
         assert_eq!(setting(&out.push, "sapshcutPath"), "C:\\there.exe");
     }
 
@@ -1159,7 +1161,8 @@ mod tests {
         let out = merge(None, &local, None, &prefs, &|_| true);
         assert!(!changes(&local, &out.apply).any());
         assert_eq!(list(&out.push, "launchers").len(), 1);
-        assert!(setting(&out.push, "sapshcutPath").is_null(), "local-only path is not uploaded");
+        assert_eq!(setting(&out.push, "sapshcutPath"), "C:\\s.exe", "the SAP path syncs by default");
+        assert!(setting(&out.push, "display").is_null(), "screen settings stay local by default");
         // Next cycle with nothing changed: no apply, no push.
         let again = merge(Some(&out.push), &local, Some(&out.push), &prefs, &|_| true);
         assert!(!changes(&local, &again.apply).any());
@@ -1207,6 +1210,13 @@ mod tests {
         bad_todos["todos"] = json!([{ "text": "no id" }]);
         assert!(validate_doc(&bad_todos).is_err());
         assert!(validate_doc(&json!({ "app": "other" })).is_err());
+    }
+
+    #[test]
+    fn defaults_keep_tile_order_and_screen_local_and_sync_the_sap_path() {
+        let p = Prefs::default();
+        assert!(p.tiles && p.todos && p.schedules && p.sap_path);
+        assert!(!p.tile_order && !p.display);
     }
 
     #[test]
