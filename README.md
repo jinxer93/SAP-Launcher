@@ -58,7 +58,7 @@ building; don't commit that edit.
 | `supabase/sap_launcher.sql` | One-time Supabase setup for cloud sync |
 
 ## Data
-Data lives in `%APPDATA%\in.local.saplauncherdashboard`. On first start, `launchers.json` is created
+Data lives in `%APPDATA%\SAP-Launcher`. On first start, `launchers.json` is created
 from the bundled defaults (see "Personal builds"): the standard sapshcut path
 `C:\Program Files\SAP\FrontEnd\SAPgui\sapshcut.exe`, automatic screen settings, and one logon tile
 each for Production (RP1), Quality (RQ1) and Development (RD1), client 500.

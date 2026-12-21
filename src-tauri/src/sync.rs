@@ -1234,7 +1234,7 @@ mod tests {
     #[ignore]
     fn cloud_live_pull_and_stale_push_conflict() {
         let Some(appdata) = std::env::var_os("APPDATA") else { return };
-        let dir = PathBuf::from(appdata).join("in.local.saplauncherdashboard");
+        let dir = PathBuf::from(appdata).join("SAP-Launcher");
         let Some((account, _)) = load_account(&dir) else {
             eprintln!("skipped: cloud sync is not set up on this PC");
             return;
