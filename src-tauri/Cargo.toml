@@ -5,7 +5,7 @@ description = "SAP Launcher Dashboard"
 authors = ["Jinxer"]
 edition = "2021"
 rust-version = "1.88"
-license-file = "../LICENSE"
+license = "MIT"
 
 [lib]
 name = "sap_launcher_lib"
