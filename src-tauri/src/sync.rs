@@ -952,7 +952,7 @@ fn worker(app: AppHandle) {
                 s.dirty |= was_dirty;
                 s.next_try = Some(Instant::now() + RETRY);
                 let (state_name, msg) = match &e {
-                    CloudError::Offline(_) => ("offline", "Offline: will retry in 5 min".to_string()),
+                    CloudError::Offline(m) => ("offline", format!("Offline ({m}) · retrying in 5 min")),
                     CloudError::Auth(m) => ("error", format!("Sync error: {m}")),
                     CloudError::Server(m) => ("error", format!("Sync error: {m}")),
                 };

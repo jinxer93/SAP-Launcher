@@ -43,7 +43,7 @@ This produces two files in `dist\`:
 | `src-tauri/src/launch.rs` | sapshcut path check and launch |
 | `src-tauri/src/electron_import.rs` | One-time import from the Electron version |
 | `src-tauri/src/applog.rs` | `sap-launcher.log` in the data folder |
-| `src-tauri/src/cloud.rs`, `sync.rs` | Cloud sync (v0.7.0): Supabase client, 3-way merge, background worker |
+| `src-tauri/src/cloud.rs`, `sync.rs`, `http.rs` | Cloud sync: Supabase client, 3-way merge, background worker, WinHTTP transport |
 | `supabase/sap_launcher.sql` | One-time Supabase setup for cloud sync |
 
 ## Data and migration from the Electron version
@@ -77,6 +77,15 @@ tools. Prefer SAP Secure Login/SNC or SAP GUI SSO when available.
 - Settings opens as a full page instead of a pop-up over the dashboard (content centred, up to 80rem wide).
 - Tiles take **Application server** and **Instance** instead of a raw GUI parameter string; they are stored as `/H/<server>/S/32<instance>` (instance 01 = port 3201).
 - **Save settings** keeps Settings open and confirms with "Settings saved" in its header, like a credential's own Save.
+
+## Version 0.7.1
+- Cloud sync connects through WinHTTP, the Windows HTTP stack, so it reaches the internet the same
+  way Edge does on a work PC: Windows proxy settings (including PAC scripts and auto-detect) are used,
+  a proxy that asks for Windows sign-in gets the logged-in user's credentials, and certificates are
+  checked against the Windows certificate store.
+- When the cloud cannot be reached, the status line says why, e.g.
+  "Offline (could not connect (firewall or proxy?)) · retrying in 5 min"; the same reason is written
+  to `sap-launcher.log`.
 
 ## Version 0.7.0: cloud sync
 Tiles, to-dos, scheduled tasks and (optionally) screen settings and the SAP path follow you across PCs

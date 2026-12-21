@@ -7,6 +7,7 @@ pub mod config;
 pub mod credentials;
 pub mod dpapi;
 pub mod electron_import;
+pub mod http;
 pub mod launch;
 pub mod schedule_date;
 pub mod scheduler;

@@ -2,17 +2,17 @@
 //! reading the user's `sap_launcher_sync` row and pushing through the
 //! `sap_launcher_push` RPC (see `supabase/sap_launcher.sql`).
 //!
-//! Uses native-tls (Windows SChannel and the Windows certificate store, so a
-//! corporate TLS-inspecting proxy that Windows trusts also works) and the
-//! proxy from the environment (`HTTPS_PROXY`). Tokens, the password and the
-//! key are never logged.
+//! Requests go through WinHTTP (`http.rs`), so the Windows proxy settings
+//! (PAC included), proxy sign-in with the Windows account and the Windows
+//! certificate store all work as they do in Edge. Tokens, the password and
+//! the key are never logged.
 
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
-use ureq::Agent;
 use zeroize::Zeroizing;
+
+use crate::http::{self, NetError};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// Refresh this long before the access token expires.
@@ -59,23 +59,10 @@ pub struct Remote {
 }
 
 pub struct Client {
-    agent: Agent,
+    /// Created on first use, so a WinHTTP failure is reported like any network error.
+    http: Option<http::Session>,
     account: Account,
     session: Option<Session>,
-}
-
-fn agent() -> Agent {
-    let tls = TlsConfig::builder()
-        .provider(TlsProvider::NativeTls)
-        .root_certs(RootCerts::PlatformVerifier)
-        .build();
-    Agent::config_builder()
-        .tls_config(tls)
-        .timeout_global(Some(TIMEOUT))
-        .http_status_as_error(false)
-        .user_agent(concat!("sap-launcher/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into()
 }
 
 /// `https://xyz.supabase.co/` -> `https://xyz.supabase.co`. Only https is accepted.
@@ -88,15 +75,8 @@ pub fn normalize_url(url: &str) -> Result<String, String> {
     Ok(u.to_string())
 }
 
-fn transport_error(e: ureq::Error) -> CloudError {
-    match e {
-        ureq::Error::StatusCode(c) if c >= 500 => CloudError::Offline(format!("Server error {c}")),
-        ureq::Error::Io(_) | ureq::Error::Timeout(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => {
-            CloudError::Offline("No connection".into())
-        }
-        ureq::Error::Tls(_) => CloudError::Offline("Secure connection failed".into()),
-        other => CloudError::Offline(format!("Network error ({other})")),
-    }
+fn transport_error(e: NetError) -> CloudError {
+    CloudError::Offline(e.reason)
 }
 
 /// Short human message from a Supabase/PostgREST error body (never echoes tokens).
@@ -123,22 +103,35 @@ fn classify(status: u16, body: &Value) -> CloudError {
 
 impl Client {
     pub fn new(account: Account) -> Self {
-        Client { agent: agent(), account, session: None }
+        Client { http: None, account, session: None }
+    }
+
+    /// Sends one request; the response body is parsed as JSON (`Null` if empty or not JSON).
+    fn send(&mut self, method: &str, url: &str, bearer: Option<&str>, body: Option<&Value>) -> Result<(u16, Value), CloudError> {
+        if self.http.is_none() {
+            let ua = concat!("sap-launcher/", env!("CARGO_PKG_VERSION"));
+            self.http = Some(http::Session::new(ua, TIMEOUT).map_err(transport_error)?);
+        }
+        let mut headers: Vec<(&str, &str)> = vec![("apikey", &self.account.publishable_key), ("Accept", "application/json")];
+        if let Some(b) = bearer {
+            headers.push(("Authorization", b));
+        }
+        let bytes = body.map(|b| Zeroizing::new(serde_json::to_vec(b).unwrap_or_default()));
+        if bytes.is_some() {
+            headers.push(("Content-Type", "application/json"));
+        }
+        let http = self.http.as_ref().expect("session was just created");
+        let (status, raw) = http.request(method, url, &headers, bytes.as_ref().map(|b| b.as_slice())).map_err(transport_error)?;
+        Ok((status, serde_json::from_slice(&raw).unwrap_or(Value::Null)))
     }
 
     pub fn account(&self) -> &Account {
         &self.account
     }
 
-    fn auth(&self, grant: &str, body: Value) -> Result<Session, CloudError> {
+    fn auth(&mut self, grant: &str, body: Value) -> Result<Session, CloudError> {
         let url = format!("{}/auth/v1/token?grant_type={grant}", self.account.supabase_url);
-        let mut res = self.agent
-            .post(&url)
-            .header("apikey", &self.account.publishable_key)
-            .send_json(&body)
-            .map_err(transport_error)?;
-        let status = res.status().as_u16();
-        let body: Value = res.body_mut().read_json().unwrap_or(Value::Null);
+        let (status, body) = self.send("POST", &url, None, Some(&body))?;
         if status >= 500 || status == 429 {
             return Err(CloudError::Offline(format!("Sign-in server busy ({status})")));
         }
@@ -197,13 +190,11 @@ impl Client {
 
     /// Runs one REST call with a valid session; a 401 (token revoked or
     /// expired early) signs in again once.
-    fn rest(&mut self, send: impl Fn(&Agent, &str, &str) -> Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, CloudError> {
+    fn rest(&mut self, method: &str, url: &str, payload: Option<&Value>) -> Result<Value, CloudError> {
         for attempt in 0..2 {
             self.ensure_session()?;
             let bearer = self.bearer();
-            let mut res = send(&self.agent, &self.account.publishable_key, &bearer).map_err(transport_error)?;
-            let status = res.status().as_u16();
-            let body: Value = res.body_mut().read_json().unwrap_or(Value::Null);
+            let (status, body) = self.send(method, url, Some(&bearer), payload)?;
             if status == 401 && attempt == 0 {
                 self.session = None;
                 continue;
@@ -219,7 +210,7 @@ impl Client {
     /// The user's row, if any. RLS returns only the signed-in user's row.
     pub fn pull(&mut self) -> Result<Option<Remote>, CloudError> {
         let url = format!("{}/rest/v1/sap_launcher_sync?select=doc,revision,device,updated_at", self.account.supabase_url);
-        let body = self.rest(|a, key, bearer| a.get(&url).header("apikey", key).header("Authorization", bearer).call())?;
+        let body = self.rest("GET", &url, None)?;
         let Some(row) = body.as_array().and_then(|rows| rows.first()) else { return Ok(None) };
         let revision = row.get("revision").and_then(Value::as_u64).ok_or_else(|| CloudError::Server("Unexpected sync row".into()))?;
         Ok(Some(Remote {
@@ -235,9 +226,7 @@ impl Client {
     pub fn push(&mut self, expected: u64, doc: &Value, device: &str) -> Result<Option<u64>, CloudError> {
         let url = format!("{}/rest/v1/rpc/sap_launcher_push", self.account.supabase_url);
         let payload = json!({ "p_expected": expected, "p_doc": doc, "p_device": device });
-        let body = self.rest(|a, key, bearer| {
-            a.post(&url).header("apikey", key).header("Authorization", bearer).send_json(&payload)
-        })?;
+        let body = self.rest("POST", &url, Some(&payload))?;
         Ok(body.as_u64())
     }
 }
