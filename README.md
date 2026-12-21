@@ -28,7 +28,19 @@ powershell -ExecutionPolicy Bypass -File scripts\dist.ps1
 ```
 This produces two files in `dist\`:
 - `SAP-Launcher-Setup-<ver>.exe`: per-user NSIS installer with Start menu and desktop shortcuts.
-- `SAP-Launcher-<ver>.7z`: portable single exe. The bundled default `config/launchers.json` is embedded.
+- `SAP-Launcher-<ver>.7z`: portable single exe. The default tiles (see below) are embedded.
+
+## Personal builds
+The repository ships `config/launchers.example.json`: the default sapshcut path and three starter
+tiles with placeholder servers (192.0.2.x). To build with your own servers:
+1. Copy `config/launchers.example.json` to `config/launchers.json` (ignored by git) and enter your
+   application servers, instances and clients.
+2. Build as usual (`cargo tauri dev` or `scripts\dist.ps1`). The build uses `config/launchers.json`
+   when it exists and prints a warning when it falls back to the example.
+   `SAP_LAUNCHER_PUBLIC=1` forces the example.
+
+Optionally, type your name into the empty `<p></p>` under "Dashboard" in `ui/index.html` before
+building; don't commit that edit.
 
 ## Layout
 | Path | Purpose (Electron original) |
@@ -47,7 +59,7 @@ This produces two files in `dist\`:
 
 ## Data
 Data lives in `%APPDATA%\in.local.saplauncherdashboard`. On first start, `launchers.json` is created
-from the bundled defaults (`config/launchers.json`): the standard sapshcut path
+from the bundled defaults (see "Personal builds"): the standard sapshcut path
 `C:\Program Files\SAP\FrontEnd\SAPgui\sapshcut.exe`, automatic screen settings, and one logon tile
 each for Production (RP1), Quality (RQ1) and Development (RD1), client 500.
 

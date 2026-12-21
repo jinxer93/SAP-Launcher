@@ -1,3 +1,7 @@
 /target/
 /dist/
 /src-tauri/gen/
+# Private: your own SAP servers (see README "Personal builds") and local working notes.
+/config/launchers.json
+/CLAUDE.md
+/docs/

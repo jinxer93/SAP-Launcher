@@ -13,6 +13,7 @@ input,button,select{font:inherit}
 header{background:#102a43;color:#fff;padding:1rem 1.75rem;display:flex;justify-content:space-between;align-items:center;gap:1.5rem}
 h1{font-size:var(--h1)}
 header p{opacity:.75;margin-top:.25rem}
+header p:empty{display:none}
 #openSettings{background:#fff;color:#102a43}
 .head-actions{display:flex;align-items:center;gap:.9rem}
 /* Cloud sync state: a quiet glyph, not a control. */

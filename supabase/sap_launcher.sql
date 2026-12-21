@@ -1,7 +1,7 @@
 -- SAP Launcher Dashboard v0.7.0: cloud sync.
 --
 -- Run once in the Supabase SQL editor of the project that holds the sync
--- account (sync@example.com). It only ADDS objects; nothing that exists is changed.
+-- account. It only ADDS objects; nothing that exists is changed.
 --
 -- One JSON document per signed-in user (tiles, settings, to-dos, scheduled
 -- tasks; never credentials). Rows are scoped by auth.uid(), so no household
@@ -9,8 +9,8 @@
 -- write only through sap_launcher_push(), which uses optimistic concurrency
 -- (the expected revision) so two PCs can never silently overwrite each other.
 --
--- The meal-planner baseline revokes default privileges on new objects, so the
--- grants below are explicit.
+-- Grants are explicit, so this also works in projects whose default
+-- privileges revoke access to new objects.
 
 begin;
 

@@ -14,7 +14,9 @@ use crate::util::{js_number, str_of, str_or_empty, trim_clip, truthy};
 
 const SCHEMA: u32 = 2;
 /// Bundled defaults, embedded so the portable build is a single exe.
-pub const BUNDLED: &str = include_str!("../../config/launchers.json");
+/// `build.rs` picks `config/launchers.json` (private, ignored by git) or
+/// `config/launchers.example.json` (public placeholders).
+pub const BUNDLED: &str = include_str!(concat!(env!("OUT_DIR"), "/launchers.json"));
 
 static CRED_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9-]{3,40}$").unwrap());
 static TILE_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9-]+$").unwrap());
@@ -296,6 +298,14 @@ mod tests {
         assert_eq!(c.display, Display { screen_width: None, screen_height: None, ui_scale: 100 }, "screen settings are automatic");
         let text = serde_json::to_string(&c).unwrap();
         assert!(text.contains("\"order\":1,"), "order stays an integer: {text}");
+    }
+
+    #[test]
+    fn public_example_validates_with_placeholder_servers() {
+        let raw: Value = serde_json::from_str(include_str!("../../config/launchers.example.json")).unwrap();
+        let c = validate(&raw).unwrap();
+        assert_eq!(c.launchers.len(), 3);
+        assert!(c.launchers.iter().all(|x| x.gui_parm.as_deref().is_some_and(|g| g.starts_with("/H/192.0.2."))));
     }
 
     #[test]
