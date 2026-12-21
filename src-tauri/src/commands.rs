@@ -8,13 +8,14 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::credentials::PublicCredential;
 use crate::launch::{self, PathCheck};
 use crate::schedules;
 use crate::state::{notify_todos, report_warnings, todos_payload, AppState, Inner};
+use crate::sync::{self, SyncHandle};
 use crate::util::{str_of, str_or_empty};
 
 type R<T> = Result<T, String>;
@@ -61,6 +62,7 @@ pub async fn launch(app: AppHandle, state: State<'_, AppState>, id: String) -> R
 fn sweep_and_read(app: &AppHandle, inner: &mut Inner) -> Vec<Value> {
     if let Some(payload) = inner.run_sweep() {
         notify_todos(app, payload);
+        sync::mark_dirty(app);
     }
     inner.todos.read()
 }
@@ -83,10 +85,12 @@ pub async fn list_todos_rev(app: AppHandle, state: State<'_, AppState>) -> R<Val
 #[tauri::command]
 pub async fn save_todos(app: AppHandle, state: State<'_, AppState>, items: Value, rev: Option<u64>) -> R<Vec<Value>> {
     let items = items.as_array().ok_or("Invalid to-do data")?;
-    with_inner(&app, &state, |inner| {
+    let saved = with_inner(&app, &state, |inner| {
         let items = inner.merge_unseen(items, rev);
         inner.todos.save(&items)
-    })
+    })?;
+    sync::mark_dirty(&app);
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -103,13 +107,18 @@ pub async fn get_settings(app: AppHandle, state: State<'_, AppState>) -> R<Value
             "launchers": inner.config.launchers,
             "credentials": inner.creds.list(),
             "schedules": inner.schedules.list(),
+            "sync": app.state::<SyncHandle>().settings(),
         }))
     })
 }
 
 #[tauri::command]
 pub async fn save_settings(app: AppHandle, state: State<'_, AppState>, d: Value) -> R<Value> {
-    with_inner(&app, &state, |inner| {
+    let prefs = match d.get("syncPrefs") {
+        Some(p) if p.is_object() => Some(serde_json::from_value::<sync::Prefs>(p.clone()).map_err(|_| "Invalid sync settings")?),
+        _ => None,
+    };
+    let result = with_inner(&app, &state, |inner| {
         let known: HashSet<String> = inner.creds.ids().into_iter().collect();
         for x in d.get("launchers").and_then(Value::as_array).into_iter().flatten() {
             let cred = str_or_empty(x.get("credentialId"));
@@ -153,7 +162,12 @@ pub async fn save_settings(app: AppHandle, state: State<'_, AppState>, d: Value)
             notify_todos(&app, payload);
         }
         Ok(json!({ "display": inner.config.display, "todos": inner.todos.read() }))
-    })
+    })?;
+    if let Some(p) = prefs {
+        sync::save_prefs(&app, p)?;
+    }
+    sync::mark_dirty(&app);
+    Ok(result)
 }
 
 #[tauri::command]
@@ -202,4 +216,37 @@ pub async fn remove_credential(app: AppHandle, state: State<'_, AppState>, id: S
         inner.creds.remove(&id)?;
         Ok(inner.creds.list())
     })
+}
+
+#[tauri::command]
+pub async fn get_sync_status(app: AppHandle) -> R<sync::Status> {
+    Ok(app.state::<SyncHandle>().status())
+}
+
+#[tauri::command]
+pub async fn sync_now(app: AppHandle) -> R<sync::Status> {
+    Ok(sync::sync_now(&app))
+}
+
+/// "Set up sync…": `{ supabaseUrl, publishableKey, email, password, mode }`.
+/// The password is only passed on to the backend; it is never returned.
+#[tauri::command]
+pub async fn setup_sync(app: AppHandle, d: Value) -> R<Value> {
+    let mode = match d.get("mode").and_then(Value::as_str) {
+        None => None,
+        Some(m) => Some(serde_json::from_value::<sync::Mode>(json!(m)).map_err(|_| "Invalid sync mode")?),
+    };
+    sync::setup(&app, sync::SetupInput {
+        supabase_url: str_or_empty(d.get("supabaseUrl")),
+        publishable_key: str_or_empty(d.get("publishableKey")),
+        email: str_or_empty(d.get("email")),
+        password: zeroize::Zeroizing::new(str_or_empty(d.get("password"))),
+        mode,
+    })
+}
+
+#[tauri::command]
+pub async fn disable_sync(app: AppHandle) -> R<sync::Status> {
+    sync::disable(&app);
+    Ok(app.state::<SyncHandle>().status())
 }
