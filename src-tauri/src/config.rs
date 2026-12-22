@@ -13,7 +13,7 @@ use crate::storage::safe_fs::{self, ReadError};
 use crate::util::{js_number, str_of, str_or_empty, trim_clip, truthy};
 
 const SCHEMA: u32 = 2;
-/// Bundled defaults, embedded so the portable build is a single exe.
+/// Bundled defaults, embedded in the exe.
 /// `build.rs` picks `config/launchers.json` (private, ignored by git) or
 /// `config/launchers.example.json` (public placeholders).
 pub const BUNDLED: &str = include_str!(concat!(env!("OUT_DIR"), "/launchers.json"));

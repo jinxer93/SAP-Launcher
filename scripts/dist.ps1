@@ -1,12 +1,13 @@
-# Builds the release artifacts into .\dist:
-#   SAP-Launcher-Setup-<version>.exe   per-user NSIS installer
-#   SAP-Launcher-<version>.7z          portable build (falls back to .zip without 7-Zip)
-# Usage (from the project root):  powershell -ExecutionPolicy Bypass -File scripts\dist.ps1 [-Public]
+# Builds the release installer into .\dist:
+#   SAP-Launcher-Setup-<version>.exe   per-user NSIS installer (no admin rights needed)
+# Usage (from the project root):  powershell -ExecutionPolicy Bypass -File scripts\dist.ps1 [-Personal]
 #
-# A build that embeds your own config\launchers.json (real SAP servers) is named
-# "...-personal" and must not be shared. Use -Public for files you publish: it
-# embeds the example servers and fails if a private server is found in the exe.
-param([switch]$Public)
+# The default build embeds the example servers, so it can be published; it
+# fails if a server from your own config\launchers.json is found in the exe.
+# -Personal embeds config\launchers.json instead. That installer is named
+# "...-personal" and must not be shared. It is only useful for a new PC without
+# cloud sync: an existing installation keeps its own tiles and servers.
+param([switch]$Personal)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -17,19 +18,19 @@ if ($cargoToml -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw 'version not fo
 $version = $Matches[1]
 
 $privateConfig = Join-Path $root 'config\launchers.json'
-$isPublic = $Public -or $env:SAP_LAUNCHER_PUBLIC -eq '1' -or -not (Test-Path $privateConfig)
-$suffix = if ($isPublic) { '' } else { '-personal' }
+if ($Personal -and -not (Test-Path $privateConfig)) { throw 'A -Personal build needs config\launchers.json (see README "Personal builds").' }
+$suffix = if ($Personal) { '-personal' } else { '' }
 
 $oldPublic = $env:SAP_LAUNCHER_PUBLIC
 try {
-  if ($isPublic) { $env:SAP_LAUNCHER_PUBLIC = '1' }
+  $env:SAP_LAUNCHER_PUBLIC = if ($Personal) { $null } else { '1' }
   cargo tauri build
   if ($LASTEXITCODE -ne 0) { throw "cargo tauri build failed ($LASTEXITCODE)" }
 } finally {
   $env:SAP_LAUNCHER_PUBLIC = $oldPublic
 }
 
-if ($isPublic -and (Test-Path $privateConfig)) {
+if (-not $Personal -and (Test-Path $privateConfig)) {
   $exe = [IO.File]::ReadAllBytes((Join-Path $root 'target\release\sap-launcher.exe'))
   $exeText = [Text.Encoding]::GetEncoding(28591).GetString($exe)
   $example = Get-Content (Join-Path $root 'config\launchers.example.json') -Raw
@@ -45,26 +46,5 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 $installer = Get-ChildItem (Join-Path $root 'target\release\bundle\nsis') -Filter "*_$($version)_x64-setup.exe" | Select-Object -First 1
 if (-not $installer) { throw 'NSIS installer not found under target\release\bundle\nsis' }
 Copy-Item $installer.FullName (Join-Path $dist "SAP-Launcher-Setup-$version$suffix.exe") -Force
-
-# Portable: the single exe (defaults are embedded) plus the licence.
-$stage = Join-Path $env:TEMP "sap-launcher-portable-$version"
-Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force $stage | Out-Null
-Copy-Item (Join-Path $root 'target\release\sap-launcher.exe') (Join-Path $stage 'SAP Launcher.exe')
-Copy-Item (Join-Path $root 'LICENSE') $stage
-
-$sevenZip = (Get-Command 7z -ErrorAction SilentlyContinue).Source
-if (-not $sevenZip -and (Test-Path "$env:ProgramFiles\7-Zip\7z.exe")) { $sevenZip = "$env:ProgramFiles\7-Zip\7z.exe" }
-if ($sevenZip) {
-  $archive = Join-Path $dist "SAP-Launcher-$version$suffix.7z"
-  Remove-Item $archive -Force -ErrorAction SilentlyContinue
-  & $sevenZip a -t7z -mx=9 $archive (Join-Path $stage '*') | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "7-Zip failed ($LASTEXITCODE)" }
-} else {
-  $archive = Join-Path $dist "SAP-Launcher-$version$suffix.zip"
-  Write-Warning '7-Zip not found; creating a .zip instead.'
-  Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -Force
-}
-Remove-Item $stage -Recurse -Force
 
 Get-ChildItem $dist | Select-Object Name, @{ n = 'MB'; e = { [math]::Round($_.Length / 1MB, 2) } } | Format-Table -AutoSize

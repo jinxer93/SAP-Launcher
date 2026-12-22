@@ -26,20 +26,20 @@ The Rust port must match them. Regenerate it with `node src-tauri/tests/gen-sche
 ```
 powershell -ExecutionPolicy Bypass -File scripts\dist.ps1
 ```
-Add `-Public` for files you share: the build then embeds the example servers, and it stops if one of
-your own servers is found in the exe. Without it, a build that uses your `config/launchers.json` gets
-`-personal` in its file names; do not publish those.
-
-This produces two files in `dist\`:
+This produces one file in `dist\`:
 - `SAP-Launcher-Setup-<ver>.exe`: per-user NSIS installer with Start menu and desktop shortcuts.
-- `SAP-Launcher-<ver>.7z`: portable single exe. The default tiles (see below) are embedded.
+  It needs no admin rights.
+
+The installer embeds the example servers, so it can be shared; the build stops if one of your own
+servers is found in the exe. Updating an existing installation keeps its tiles and servers.
 
 ## Personal builds
 The repository ships `config/launchers.example.json`: the default sapshcut path and three starter
 tiles with placeholder servers (192.0.2.x). To build with your own servers:
 1. Copy `config/launchers.example.json` to `config/launchers.json` (ignored by git) and enter your
    application servers, instances and clients.
-2. Build as usual (`cargo tauri dev` or `scripts\dist.ps1`). The build uses `config/launchers.json`
+2. Run `cargo tauri dev`, or `scripts\dist.ps1 -Personal` for an installer (named `...-personal`; do
+   not publish it). Except for a plain `scripts\dist.ps1`, the build uses `config/launchers.json`
    when it exists and prints a warning when it falls back to the example.
    `SAP_LAUNCHER_PUBLIC=1` forces the example.
 
@@ -101,7 +101,8 @@ tools. Prefer SAP Secure Login/SNC or SAP GUI SSO when available.
 - A to-do save that fails is reported, and the change is kept for the next save.
 - Text being typed in a to-do edit is kept when the list is redrawn.
 - Errors in a tile name the tile.
-- `scripts\dist.ps1 -Public` for builds without your own servers.
+- `scripts\dist.ps1` builds only the installer, without your own servers; `-Personal` includes them.
+  The portable 7z is gone, because the installer needs no admin rights.
 
 ## Version 0.7.2
 - Credentials: the **Show** button next to Password is removed. A saved password is never loaded back,
