@@ -14,6 +14,9 @@ fn main() {
     println!("cargo:rerun-if-changed={}", private.display());
     println!("cargo:rerun-if-changed={}", example.display());
     println!("cargo:rerun-if-env-changed=SAP_LAUNCHER_PUBLIC");
+    // Printing rerun-if-changed limits rebuilds to the listed paths, so the icon
+    // that tauri-build embeds in the exe must be listed too.
+    println!("cargo:rerun-if-changed=icons");
 
     let public = std::env::var("SAP_LAUNCHER_PUBLIC").is_ok_and(|v| v == "1");
     let source = if !public && private.exists() {

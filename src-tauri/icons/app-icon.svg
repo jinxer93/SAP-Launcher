@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- SAP Launcher Dashboard icon: two stacked launcher tiles (white, with red and
+       amber accent stripes, navy outlines) on a transparent background; the front
+       tile carries the SAP logo shape, the back tile two to-do rows (done and open).
+       Render to app-icon.png (1024 px), then: cargo tauri icon -->
+  <defs>
+    <clipPath id="t1"><rect x="335" y="162" width="680" height="500" rx="78"/></clipPath>
+    <clipPath id="t2"><rect x="9" y="362" width="680" height="500" rx="78"/></clipPath>
+  </defs>
+  <!-- back tile -->
+  <rect x="335" y="162" width="680" height="500" rx="78" fill="#ffffff"/>
+  <rect x="335" y="562" width="680" height="100" fill="#d69e2e" clip-path="url(#t1)"/>
+  <rect x="335" y="162" width="680" height="500" rx="78" fill="none" stroke="#102a43" stroke-width="18"/>
+  <!-- to-do rows on the back tile, laid out as if it were fully visible: the front tile,
+       drawn after them, hides part of the second line. -->
+  <g fill="none" stroke="#102a43" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="440" y1="290" x2="800" y2="290" stroke-width="30"/>
+    <rect x="852" y="250" width="80" height="80" rx="14" stroke-width="18"/>
+    <polyline points="870,290 890,311 936,248" stroke="#2f855a" stroke-width="27"/>
+    <line x1="440" y1="440" x2="800" y2="440" stroke-width="30"/>
+    <rect x="852" y="400" width="80" height="80" rx="14" stroke-width="18"/>
+  </g>
+  <!-- front tile -->
+  <rect x="9" y="362" width="680" height="500" rx="78" fill="#ffffff"/>
+  <rect x="9" y="762" width="680" height="100" fill="#e53e3e" clip-path="url(#t2)"/>
+  <rect x="9" y="362" width="680" height="500" rx="78" fill="none" stroke="#102a43" stroke-width="18"/>
+  <!-- SAP logo outline (trapezoid with a 45-degree right edge), in the header navy.
+       Centred in the white area: horizontally by its box, vertically by its centroid. -->
+  <path d="M159 482 L539 482 L349 672 L159 672 Z" fill="#102a43" stroke="#102a43" stroke-width="18" stroke-linejoin="round"/>
+</svg>

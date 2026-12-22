@@ -38,6 +38,9 @@
       "icons/icon.ico"
     ],
     "shortDescription": "SAP Launcher Dashboard",
+    "publisher": "Jinxer",
+    "copyright": "Copyright © 2026 Jinxer. MIT License.",
+    "homepage": "https://github.com/jinxer93/SAP-Launcher",
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"

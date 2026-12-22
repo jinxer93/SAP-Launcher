@@ -56,6 +56,7 @@ building; don't commit that edit.
 | `src-tauri/src/applog.rs` | `sap-launcher.log` in the data folder |
 | `src-tauri/src/cloud.rs`, `sync.rs`, `http.rs` | Cloud sync: Supabase client, 3-way merge, background worker, WinHTTP transport |
 | `supabase/sap_launcher.sql` | One-time Supabase setup for cloud sync |
+| `src-tauri/icons/app-icon.svg` | App icon source. Render it to `app-icon.png` (1024 px), then `cargo tauri icon` makes the other sizes; keep only the files listed in `tauri.conf.json` |
 
 ## Data
 Data lives in `%APPDATA%\SAP-Launcher`. On first start, `launchers.json` is created
