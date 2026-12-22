@@ -1,4 +1,4 @@
-//! Launcher configuration (port of src/main/config-service.js).
+//! Launcher configuration: tiles, SAP path and screen settings.
 
 use std::collections::HashSet;
 use std::fs;

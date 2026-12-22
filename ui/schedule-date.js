@@ -1,5 +1,5 @@
-// Shared calendar maths for recurring tasks. Loaded by the main process
-// (CommonJS) and by the renderer (plain script) so both agree on the dates.
+// Shared calendar maths for recurring tasks. Loaded by the UI (plain
+// script) and by the test fixture generator (CommonJS). schedule_date.rs must agree.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.ScheduleDate = factory();

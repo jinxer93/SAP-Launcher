@@ -1,4 +1,4 @@
-//! To-do list storage (port of src/main/storage/local-json-adapter.js).
+//! To-do list storage.
 
 use std::path::PathBuf;
 use std::sync::LazyLock;

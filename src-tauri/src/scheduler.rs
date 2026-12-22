@@ -1,4 +1,4 @@
-//! Recurring-task sweep (port of src/main/scheduler.js).
+//! Recurring-task sweep.
 //!
 //! Adds one to-do instance for the latest due occurrence of each enabled
 //! schedule. A per-schedule watermark (lastTriggered) means an occurrence is

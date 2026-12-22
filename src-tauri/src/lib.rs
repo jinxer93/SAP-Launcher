@@ -51,7 +51,7 @@ fn fatal(message: &str) -> ! {
     std::process::exit(1);
 }
 
-/// Loads every store, collecting recovery warnings (mirrors app.whenReady in main.js).
+/// Loads every store, collecting recovery warnings.
 fn load_state(dir: &Path) -> Result<(Inner, StartupNotices), String> {
     let mut warnings = Vec::new();
     let mut creds = credentials::CredentialStore::new(dir.join("credentials.enc.json"));

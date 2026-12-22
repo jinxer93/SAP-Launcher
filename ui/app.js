@@ -497,7 +497,7 @@ function rebaseCredential(c) {
 }
 function dropCredentialBaseline(id) {
   baseCredentials = JSON.stringify(JSON.parse(baseCredentials || '[]').filter(b => b.id !== id));
-  // Removing a credential also clears it from tiles in the main process, so keep
+  // Removing a credential also clears it from tiles in the backend, so keep
   // the config baseline in step without discarding other unsaved edits.
   const base = JSON.parse(baseConfig || '{}');
   if (Array.isArray(base.launchers)) base.launchers.forEach(t => { if (t.credentialId === id) t.credentialId = null; });

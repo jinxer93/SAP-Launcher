@@ -1,4 +1,4 @@
-//! Starts SAP GUI through sapshcut.exe (port of the sap:* handlers in main.js).
+//! Starts SAP GUI through sapshcut.exe.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -96,7 +96,7 @@ mod tests {
     }
 
     #[test]
-    fn args_match_electron_order() {
+    fn args_order() {
         let item = Launcher {
             id: "a".into(), label: "A".into(), group: "g".into(), system: "RP1".into(), client: "500".into(),
             gui_parm: Some("/H/1.2.3.4/S/3201".into()), transaction: Some("ZPRA".into()), credential_id: None,

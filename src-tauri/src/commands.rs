@@ -1,4 +1,4 @@
-//! Tauri commands: one per IPC channel of the Electron version (see ui/bridge.js).
+//! Tauri commands: the calls the UI can make (see ui/bridge.js).
 //!
 //! Commands are `async` so Tauri runs them on its thread pool instead of the
 //! main (UI) thread; file IO and DPAPI calls then never freeze the window.

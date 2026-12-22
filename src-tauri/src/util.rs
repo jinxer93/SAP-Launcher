@@ -1,5 +1,5 @@
 //! JavaScript-style coercions so validation of renderer input and saved files
-//! behaves like the original Electron code (`Boolean(x)`, `String(x)`, `Number(x)`).
+//! follows the same rules as the UI's JavaScript (`Boolean(x)`, `String(x)`, `Number(x)`).
 
 use serde_json::Value;
 

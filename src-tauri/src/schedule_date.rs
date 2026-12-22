@@ -1,4 +1,4 @@
-//! Calendar maths for recurring tasks (port of src/shared/schedule-date.js).
+//! Calendar maths for recurring tasks.
 //! The renderer keeps its own JS copy for the "Next:" hint; both must agree.
 
 use chrono::{Datelike, Days, Months, NaiveDate};

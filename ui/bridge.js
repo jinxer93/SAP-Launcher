@@ -1,5 +1,5 @@
-// Recreates the Electron preload API (window.dashboard) on top of Tauri IPC,
-// so app.js runs unchanged. Tauri rejects with plain strings; app.js reads
+// Provides window.dashboard, the backend API that app.js uses, on top of Tauri
+// IPC. Tauri rejects with plain strings; app.js reads
 // e.message, so every rejection is wrapped in an Error.
 //
 // `rev` is the backend's to-do revision that app.js's list is based on. It is

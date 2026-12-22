@@ -1,4 +1,4 @@
-//! Stored SAP credentials (port of src/main/credential-service.js).
+//! Stored SAP credentials.
 //!
 //! User IDs and passwords are encrypted with Windows DPAPI (CurrentUser).
 //! Only the label is stored in clear so it can be shown in dropdowns.

@@ -1,4 +1,4 @@
-//! Crash-safe JSON file helpers (port of src/main/storage/safe-fs.js).
+//! Crash-safe JSON file helpers.
 
 use std::fmt;
 use std::fs;

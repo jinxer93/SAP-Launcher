@@ -1,5 +1,5 @@
-//! Scheduled-task definitions plus the per-schedule "last triggered" watermark
-//! (port of src/main/schedule-service.js). Definitions are edited in Settings;
+//! Scheduled-task definitions plus the per-schedule "last triggered" watermark.
+//! Definitions are edited in Settings;
 //! the watermark is owned by the scheduler.
 
 use std::collections::{HashMap, HashSet};
