@@ -38,7 +38,6 @@
     saveSettings: d => call('save_settings', { d }),
     checkSapPath: p => call('check_sap_path', { p }),
     pickSapPath: () => call('pick_sap_path'),
-    listCredentials: () => call('list_credentials'),
     saveCredential: d => call('save_credential', { d }),   // { id, label, username, password }
     removeCredential: id => call('remove_credential', { id }),
     // Cloud sync (v0.7.0)

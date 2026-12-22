@@ -24,6 +24,24 @@ pub struct Inner {
     pub todo_rev: u64,
     /// Recent sweep additions with the revision that added them.
     pub recent_added: Vec<(u64, Value)>,
+    /// launchers.json could not be opened: `config` is the backup and is not
+    /// saved until `refresh` has read the real file.
+    pub config_fallback: bool,
+    /// The renderer was given a backup to-do list because the file could not be opened.
+    pub todos_stale: bool,
+    /// Saves based on an older revision than this come from such a backup list.
+    pub reload_rev: u64,
+    /// The Settings page was filled from a backup file.
+    pub settings_stale: bool,
+    pub config_warning: Option<String>,
+}
+
+/// What `Inner::refresh` could read again.
+#[derive(Default)]
+pub struct Refreshed {
+    pub settings: bool,
+    /// `todos:changed` payload with the real list.
+    pub todos: Option<Value>,
 }
 
 /// How many sweep additions `merge_unseen` remembers.
@@ -41,7 +59,18 @@ impl AppState {
 /// Payload of the `todos:changed` event.
 pub fn todos_payload(inner: &mut Inner, added: &[Value]) -> Value {
     let texts: Vec<Value> = added.iter().map(|x| x["text"].clone()).collect();
-    json!({ "items": inner.todos.read(), "added": texts, "rev": inner.todo_rev })
+    json!({ "items": inner.todos_for_ui(), "added": texts, "rev": inner.todo_rev })
+}
+
+/// Reads files again that were locked earlier and updates the renderer.
+pub fn refresh_and_notify(app: &AppHandle, inner: &mut Inner) {
+    let r = inner.refresh();
+    if r.settings {
+        let _ = app.emit("launchers:changed", ());
+    }
+    if let Some(p) = r.todos {
+        notify_todos(app, p);
+    }
 }
 
 /// Tells the renderer that the stored to-do list changed, so its in-memory
@@ -75,8 +104,11 @@ impl Inner {
     /// Adds one instance for the latest due occurrence of each enabled schedule.
     /// Returns the event payload when instances were added.
     pub fn run_sweep(&mut self) -> Option<Value> {
+        if self.schedules.is_fallback() {
+            return None;
+        }
         let today = chrono::Local::now().date_naive();
-        let items = self.todos.read();
+        let items = self.todos.read_current().ok()?;
         let result = scheduler::sweep(&self.schedules.list(), &items, &self.schedules.state(), today);
         if !result.added.is_empty() {
             if let Err(e) = self.todos.save(&result.items) {
@@ -95,6 +127,57 @@ impl Inner {
             }
         }
         None
+    }
+
+    /// The to-do list to show; remembers when it is only the backup.
+    pub fn todos_for_ui(&mut self) -> Vec<Value> {
+        let items = self.todos.read();
+        self.todos_stale = self.todos.is_fallback();
+        items
+    }
+
+    /// Tiles, settings or schedules in memory are only the backup.
+    pub fn settings_fallback(&self) -> bool {
+        self.config_fallback || self.schedules.is_fallback()
+    }
+
+    /// Tries again to read files that could not be opened before.
+    pub fn refresh(&mut self) -> Refreshed {
+        let mut out = Refreshed::default();
+        if self.config_fallback {
+            let ids = self.creds.ids();
+            if let Ok(r) = config::load(&self.config_file, &ids) {
+                if !r.fallback {
+                    self.config = r.config;
+                    self.config_fallback = false;
+                    self.config_warning = r.warning;
+                    out.settings = true;
+                }
+            }
+        }
+        if self.schedules.is_fallback() {
+            self.schedules.load();
+            out.settings |= !self.schedules.is_fallback();
+        }
+        if self.todos_stale && self.todos.read_current().is_ok() {
+            self.todo_rev += 1;
+            self.reload_rev = self.todo_rev;
+            let mut p = todos_payload(self, &[]);
+            p["cloud"] = json!(true); // adopt the contents, not only the membership
+            out.todos = Some(p);
+        }
+        out
+    }
+
+    /// Refuses a renderer save that is based on a backup list.
+    pub fn check_todo_save(&self, rev: Option<u64>) -> Result<(), String> {
+        if self.todos_stale {
+            return Err(crate::storage::safe_fs::UNREADABLE.into());
+        }
+        if rev.is_some_and(|r| r < self.reload_rev) {
+            return Err("The to-do file is readable again and the list was reloaded. Check your last change and try again.".into());
+        }
+        Ok(())
     }
 
     /// Bumps the to-do revision for items added behind the renderer's back
@@ -144,13 +227,16 @@ impl Inner {
     /// Drains recovery warnings raised since the last call (each store reports
     /// at most once per session).
     pub fn take_warnings(&mut self) -> Vec<String> {
-        [self.creds.take_warning(), self.todos.take_warning(), self.schedules.take_warning()]
+        [self.config_warning.take(), self.creds.take_warning(), self.todos.take_warning(), self.schedules.take_warning()]
             .into_iter()
             .flatten()
             .collect()
     }
 
     pub fn save_config(&mut self, d: &Value) -> Result<(), String> {
+        if self.config_fallback {
+            return Err(crate::storage::safe_fs::UNREADABLE.into());
+        }
         self.config = config::save(&self.config_file, d)?;
         Ok(())
     }
@@ -162,6 +248,49 @@ mod tests {
 
     fn todo(id: &str) -> Value {
         json!({ "id": id, "text": id, "completed": false })
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_files_are_shown_from_backup_but_never_overwritten() {
+        use std::fs;
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let lock = |name: &str| fs::OpenOptions::new().read(true).share_mode(0).open(dir.path().join(name)).unwrap();
+        let sched = |id: &str| json!({ "id": id, "text": id, "every": 1, "unit": "days", "startDate": "2099-01-01" });
+        {
+            let (mut inner, _) = crate::load_state(dir.path()).unwrap();
+            inner.todos.save(&[todo("a1")]).unwrap();
+            inner.todos.save(&[todo("a1"), todo("b2")]).unwrap();
+            for list in [json!([sched("sch-1")]), json!([sched("sch-1"), sched("sch-2")])] {
+                inner.schedules.save_schedules(crate::schedules::clean_list(&list).unwrap()).unwrap();
+            }
+            let mut cfg = json!(inner.config);
+            cfg["launchers"][0]["label"] = json!("Real");
+            inner.save_config(&cfg).unwrap();
+        }
+        let locks = [lock("todos.json"), lock("schedules.json"), lock("launchers.json")];
+        let (mut inner, notices) = crate::load_state(dir.path()).unwrap();
+        assert_eq!(notices.warnings.len(), 3);
+        assert_eq!(inner.todos_for_ui().len(), 1, "backup list");
+        assert_eq!(inner.schedules.list().len(), 1);
+        assert!(inner.settings_fallback());
+        assert!(inner.check_todo_save(Some(0)).is_err());
+        assert!(inner.save_config(&json!(inner.config)).is_err());
+        assert!(inner.schedules.save_schedules(vec![]).is_err());
+        assert!(inner.run_sweep().is_none());
+        assert!(inner.refresh().todos.is_none(), "still locked");
+
+        drop(locks);
+        // A save sent before the reload reaches the renderer is refused too.
+        let r = inner.refresh();
+        assert!(r.settings);
+        assert_eq!(r.todos.unwrap()["items"].as_array().unwrap().len(), 2);
+        assert!(inner.check_todo_save(Some(0)).is_err());
+        assert!(inner.check_todo_save(Some(inner.todo_rev)).is_ok());
+        assert_eq!(inner.schedules.list().len(), 2);
+        assert_eq!(inner.config.launchers[0].label, "Real");
+        assert!(!inner.settings_fallback());
     }
 
     #[test]

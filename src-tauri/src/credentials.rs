@@ -89,11 +89,13 @@ pub struct CredentialStore {
     corrupt_kept: Option<PathBuf>,
     corrupt_handled: bool,
     recovery_reported: bool,
+    /// The last read could not open the file and returned the backup instead.
+    fallback: bool,
 }
 
 impl CredentialStore {
     pub fn new(file: PathBuf) -> Self {
-        CredentialStore { file, warning: None, corrupt_kept: None, corrupt_handled: false, recovery_reported: false }
+        CredentialStore { file, warning: None, corrupt_kept: None, corrupt_handled: false, recovery_reported: false, fallback: false }
     }
 
     fn recover_db(&mut self, what: &str, err: &str, heal: bool) -> Db {
@@ -125,11 +127,21 @@ impl CredentialStore {
         clean
     }
 
+    /// Fails when the file cannot be opened right now (see `atomic_write`).
+    pub fn check_readable(&mut self) -> Result<(), String> {
+        self.read_db();
+        if self.fallback { Err(safe_fs::UNREADABLE.into()) } else { Ok(()) }
+    }
+
     pub fn read_db(&mut self) -> Db {
+        self.fallback = false;
         let text = match safe_fs::read_text(&self.file) {
             Ok(t) => t,
             Err(e) if e.is_not_found() => return Db::blank(),
-            Err(e) => return self.recover_db("could not be read", &e.to_string(), false),
+            Err(e) => {
+                self.fallback = true;
+                return self.recover_db("could not be read", &e.to_string(), false);
+            }
         };
         match safe_fs::parse_json(&text).map_err(|e| e.to_string()).and_then(|d| normalize(&d)) {
             Ok(db) => db,
@@ -138,6 +150,10 @@ impl CredentialStore {
     }
 
     fn atomic_write(&self, d: &Db) -> Result<(), String> {
+        // `d` is based on the backup: saving it could drop newer credentials.
+        if self.fallback {
+            return Err(safe_fs::UNREADABLE.into());
+        }
         // If we recovered from damage, the current file is still the damaged one;
         // do not let backup_if_valid replace the good .bak with it.
         if !self.corrupt_handled {
@@ -181,6 +197,7 @@ impl CredentialStore {
         if username.is_empty() {
             return Err("User ID is required".into());
         }
+        self.check_readable()?;
         let mut db = self.read_db();
         let existing = db.items.get(&id).cloned();
         if existing.is_none() && password.is_empty() {
@@ -245,6 +262,22 @@ mod tests {
 
         s.remove("cred-1").unwrap();
         assert!(s.load("cred-1").unwrap().is_none());
+    }
+
+    #[test]
+    fn locked_file_is_never_overwritten() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("credentials.enc.json");
+        let mut s = CredentialStore::new(f.clone());
+        s.save(&json!({ "id": "cred-1", "label": "one", "username": "u", "password": "p" })).unwrap();
+        s.save(&json!({ "id": "cred-2", "label": "two", "username": "u", "password": "p" })).unwrap();
+        let lock = fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
+        assert_eq!(s.list().len(), 1, "the backup is shown meanwhile");
+        assert_eq!(s.save(&json!({ "id": "cred-3", "label": "three", "username": "u", "password": "p" })).unwrap_err(), safe_fs::UNREADABLE);
+        assert_eq!(s.remove("cred-1").unwrap_err(), safe_fs::UNREADABLE);
+        drop(lock);
+        assert_eq!(s.list().len(), 2);
     }
 
     #[test]

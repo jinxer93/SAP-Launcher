@@ -3,6 +3,7 @@ let display = { screenWidth: null, screenHeight: null, uiScale: 100 };
 const $ = s => document.querySelector(s), status = $('#status'), launching = new Set();
 const esc = v => String(v ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
 const SD = window.ScheduleDate;
+const errText = e => (e && e.message) || String(e);
 
 let statusTimer;
 function setStatus(text, kind = '', clearMs = 0) {
@@ -71,7 +72,7 @@ async function launchTile(x) {
     setStatus(`Opened ${r.label}`, 'ok', 4000);
     await sleep(LAUNCH_COOLDOWN_MS);
   } catch (e) {
-    setStatus(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'err', 8000);
+    setStatus(errText(e), 'err', 8000);
   } finally {
     launching.delete(x.id);
     setLaunching(x.id, false);
@@ -97,7 +98,8 @@ function renderLaunchers() {
 }
 
 /* ---------- To-do ---------- */
-let editingId = null, dragId = null, todoSaveVersion = 0, confirmingClear = false, todoSaving = false, todoDirty = false;
+let editingId = null, dragId = null, todoSaveVersion = 0, confirmingClear = false, todoSaving = false, todoDirty = false, todoSaveFailed = false;
+const unsavedNew = new Set();   // ids added here that no successful save has included yet
 const pad = n => String(n).padStart(2, '0');
 const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const fmtDue = iso => (iso ? iso.split('-').reverse().join('-') : '');
@@ -311,6 +313,12 @@ function renderTodos() {
       : active.classList.contains('cancel') ? '.cancel' : null)
     : null;
 
+  // A redraw (sync, scheduled task, another row) must not lose what is being typed.
+  const editing = ul.querySelector('.todo.editing');
+  const draft = editing && editing.dataset.id === editingId
+    ? { text: editing.querySelector('.edit-text').value, due: editing.querySelector('.due').value } : null;
+  const caret = draft && focusSel && active.matches('.edit-text,.due') ? [active.selectionStart, active.selectionEnd] : null;
+
   ul.innerHTML = '';
   const list = visibleTodos();
   if (!list.length) {
@@ -323,6 +331,10 @@ function renderTodos() {
     const li = document.createElement('li');
     li.dataset.id = x.id;
     (x.id === editingId ? editRow : viewRow)(li, x);
+    if (draft && x.id === editingId) {
+      li.querySelector('.edit-text').value = draft.text;
+      li.querySelector('.due').value = draft.due;
+    }
     ul.appendChild(li);
   });
   ul.scrollTop = scrollTop;
@@ -330,6 +342,7 @@ function renderTodos() {
     const target = document.querySelector(`#todos .todo[data-id="${focusId}"]`);
     const el = focusSel && target ? target.querySelector(focusSel) : null;
     (el || (focusSel ? null : target))?.focus?.({ preventScroll: true });
+    if (el && caret) el.setSelectionRange(...caret);
   }
   updateTodoFoot();
 }
@@ -380,6 +393,8 @@ function mergeSavedTodos(saved) {
 // Coalescing save pump: mark the list dirty, run at most one save at a time,
 // and save again if more changes arrived while that save was in flight.
 // Quick tick/untick bursts are all captured and never dropped.
+// A failed save is reported, not thrown: the change stays on screen and the
+// next save includes it.
 async function persistTodos() {
   todoDirty = true;
   todoSaveVersion++;
@@ -395,7 +410,15 @@ async function persistTodos() {
         saved = await window.dashboard.saveTodos(snapshot);
       } catch (err) {
         todoDirty = true;   // keep the pending change so a later save retries it
-        throw err;
+        todoSaveFailed = true;
+        setStatus(`To-do list not saved: ${errText(err)}`, 'err');
+        updateTodoFoot();
+        return;
+      }
+      snapshot.forEach(t => unsavedNew.delete(t.id));
+      if (todoSaveFailed) {
+        todoSaveFailed = false;
+        setStatus('To-do list saved', 'ok', 4000);
       }
       // Only adopt the server copy if nothing changed while this save ran.
       if (!todoDirty && revision === todoSaveVersion) {
@@ -424,7 +447,6 @@ const settingsMsg = (t, kind = '', clearMs = 0) => {
     el.classList.remove('ok', 'err');
   }, clearMs);
 };
-const errText = e => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const field = (cls, label, inner) => `<label class="f ${cls}"><span>${label}</span>${inner}</label>`;
 // A tile's sapshcut GUI parameter is edited as two fields and stored as one
 // string: /H/<application server>/S/32<instance> (instance 01 = port 3201).
@@ -1018,7 +1040,7 @@ $('#settingsForm').onsubmit = async e => {
 $('#settingsForm').addEventListener('input', syncSaveButton);
 $('#settingsForm').addEventListener('change', syncSaveButton);
 $('#closeSettings').onclick = () => closeSettings();
-// The native dialog cancel event is not reliably cancelable in Electron, so
+// The native dialog cancel event is not reliably cancelable, so
 // intercept Escape itself. This lets Close/Esc ask before discarding.
 window.addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !$('#settings').open) return;
@@ -1236,7 +1258,9 @@ $('#todoForm').onsubmit = async e => {
   e.preventDefault();
   const text = $('#todoText').value.trim(); if (!text) return;
   const p = dueOrReport($('#todoDate')); if (!p) return;
-  todos.push({ id: crypto.randomUUID(), text, completed: false, dueDate: p.value });
+  const id = crypto.randomUUID();
+  unsavedNew.add(id);
+  todos.push({ id, text, completed: false, dueDate: p.value });
   $('#todoText').value = ''; $('#todoDate').value = '';
   syncTodoForm();
   await saveTodos();
@@ -1264,10 +1288,13 @@ window.dashboard.onTodosChanged?.(payload => {
     // A cloud sync payload carries edits made on another PC: copy them into
     // the local objects (keeping identities, like mergeSavedTodos).
     const local = new Map(todos.map(t => [t.id, t]));
+    const pushed = new Set(payload.items.map(s => s.id));
+    // Tasks added here whose save is still running (or failed) are not in the payload yet.
+    const pendingNew = todos.filter(t => unsavedNew.has(t.id) && !pushed.has(t.id));
     todos = payload.items.map(s => {
       const cur = local.get(s.id);
       return cur ? (payload.cloud ? Object.assign(cur, s) : cur) : s;
-    });
+    }).concat(pendingNew);
     todoSaveVersion++;                  // don't let an in-flight save overwrite this push
     if (todoSaving) todoDirty = true;   // re-persist this state once that save finishes
     renderTodos();

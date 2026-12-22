@@ -156,11 +156,18 @@ pub fn validate(d: &Value) -> Result<Config, String> {
         return Err("Invalid configuration".into());
     };
     let mut seen = HashSet::new();
+    // Name the tile, so the user can find the bad row in Settings.
+    let mut clean = |(i, x): (usize, &Value)| {
+        clean_launcher(x, &mut seen).map_err(|e| match trim_clip(&str_or_empty(x.get("label")), 40) {
+            label if label.is_empty() => format!("Tile {}: {e}", i + 1),
+            label => format!("Tile \"{label}\": {e}"),
+        })
+    };
     Ok(Config {
         schema_version: SCHEMA,
         sapshcut_path: str_of(&d["sapshcutPath"]),
         display: clean_display(d.get("display"))?,
-        launchers: launchers.iter().map(|x| clean_launcher(x, &mut seen)).collect::<Result<_, _>>()?,
+        launchers: launchers.iter().enumerate().map(&mut clean).collect::<Result<_, _>>()?,
     })
 }
 
@@ -195,6 +202,9 @@ fn is_v1(raw: &Value) -> bool {
 
 pub struct LoadResult {
     pub config: Config,
+    /// The file could not be opened, so `config` is the backup (or the
+    /// defaults) and must not be saved over it.
+    pub fallback: bool,
     pub warning: Option<String>,
 }
 
@@ -233,7 +243,7 @@ fn recover_from(f: &Path, credential_ids: &[String], heal: bool, reason: String)
         if !heal {
             warning += " The original file was left untouched.";
         }
-        return Ok(LoadResult { config: clean, warning: Some(warning) });
+        return Ok(LoadResult { config: clean, fallback: !heal, warning: Some(warning) });
     }
     let mut msg = format!("{reason} No usable backup was found.");
     if let Some(k) = &kept {
@@ -266,7 +276,7 @@ pub fn load(f: &Path, credential_ids: &[String]) -> Result<LoadResult, String> {
                 let _ = fs::copy(f, safe_fs::with_suffix(f, ".v1.bak"));
                 write(f, &clean).map_err(|e| e.to_string())?;
             }
-            Ok(LoadResult { config: clean, warning: None })
+            Ok(LoadResult { config: clean, fallback: false, warning: None })
         }
         // Valid JSON but an invalid structure is still corruption.
         Err(e) => recover_from(f, credential_ids, true,
@@ -284,13 +294,19 @@ pub fn save(f: &Path, d: &Value) -> Result<Config, String> {
 mod tests {
     use super::*;
 
-    fn bundled() -> Value {
-        serde_json::from_str(BUNDLED).unwrap()
+    /// The public example, so the tests do not depend on a private `config/launchers.json`.
+    fn example() -> Value {
+        serde_json::from_str(include_str!("../../config/launchers.example.json")).unwrap()
     }
 
     #[test]
     fn bundled_defaults_validate() {
-        let c = validate(&bundled()).unwrap();
+        assert!(validate(&serde_json::from_str(BUNDLED).unwrap()).is_ok(), "config/launchers.json is invalid");
+    }
+
+    #[test]
+    fn public_example_shape() {
+        let c = validate(&example()).unwrap();
         assert_eq!(c.launchers.len(), 3);
         let accents: Vec<&str> = c.launchers.iter().map(|x| x.accent.as_str()).collect();
         assert_eq!(accents, ["red", "amber", "green"]);
@@ -302,30 +318,31 @@ mod tests {
 
     #[test]
     fn public_example_validates_with_placeholder_servers() {
-        let raw: Value = serde_json::from_str(include_str!("../../config/launchers.example.json")).unwrap();
-        let c = validate(&raw).unwrap();
-        assert_eq!(c.launchers.len(), 3);
+        let c = validate(&example()).unwrap();
         assert!(c.launchers.iter().all(|x| x.gui_parm.as_deref().is_some_and(|g| g.starts_with("/H/192.0.2."))));
     }
 
     #[test]
     fn validation_errors() {
-        let mut d = bundled();
+        let mut d = example();
         d["launchers"][0]["system"] = json!("rp1");
-        assert_eq!(validate(&d).unwrap_err(), "Invalid tile name, system or client");
-        let mut d = bundled();
+        assert_eq!(validate(&d).unwrap_err(), "Tile \"Production\": Invalid tile name, system or client");
+        let mut d = example();
+        d["launchers"][1]["label"] = json!(" ");
+        assert_eq!(validate(&d).unwrap_err(), "Tile 2: Invalid tile name, system or client");
+        let mut d = example();
         d["launchers"][1]["id"] = json!("rp1-production");
-        assert_eq!(validate(&d).unwrap_err(), "Invalid or duplicate tile ID");
-        let mut d = bundled();
+        assert_eq!(validate(&d).unwrap_err(), "Tile \"Quality\": Invalid or duplicate tile ID");
+        let mut d = example();
         d["launchers"][0]["guiParm"] = json!("/H/host/S/x");
-        assert_eq!(validate(&d).unwrap_err(), "Invalid GUI parameter");
-        let mut d = bundled();
+        assert_eq!(validate(&d).unwrap_err(), "Tile \"Production\": Invalid GUI parameter");
+        let mut d = example();
         d["display"] = json!({ "screenWidth": 1920, "screenHeight": "" });
         assert_eq!(validate(&d).unwrap_err(), "Enter both screen width and height, or leave both empty");
-        let mut d = bundled();
+        let mut d = example();
         d["display"] = json!({ "uiScale": 300 });
         assert_eq!(validate(&d).unwrap_err(), "UI scale must be a whole number between 50 and 200");
-        let mut d = bundled();
+        let mut d = example();
         d["display"] = json!({ "screenWidth": "1920", "screenHeight": 1080, "uiScale": "" });
         assert_eq!(validate(&d).unwrap().display, Display { screen_width: Some(1920), screen_height: Some(1080), ui_scale: 100 });
     }
@@ -365,7 +382,7 @@ mod tests {
         fs::remove_file(safe_fs::with_suffix(&f, ".bak")).unwrap();
         fs::write(&f, r#"{"schemaVersion":9}"#).unwrap();
         let r = load(&f, &[]).unwrap();
-        assert_eq!(r.config.launchers[0].label, "Production");
+        assert_eq!(r.config, validate(&serde_json::from_str(BUNDLED).unwrap()).unwrap());
         assert!(r.warning.unwrap().contains("Restored the bundled defaults."));
     }
 }

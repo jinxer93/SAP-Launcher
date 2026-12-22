@@ -4,9 +4,19 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
+
+/// Shown when a change is refused because the current file cannot be read, so
+/// saving could overwrite data the app has not seen.
+pub const UNREADABLE: &str =
+    "A saved data file cannot be read right now (another program may be using it), so nothing was saved. Try again in a moment.";
+
+/// A virus scanner or backup tool usually holds a file only briefly.
+const LOCK_RETRIES: u32 = 5;
+const LOCK_WAIT: Duration = Duration::from_millis(40);
 
 /// Why a JSON file could not be read.
 ///
@@ -58,8 +68,24 @@ pub fn preserve_corrupt(file: &Path) -> Option<PathBuf> {
     fs::copy(file, &dest).ok().map(|_| dest)
 }
 
+/// ERROR_SHARING_VIOLATION or ERROR_LOCK_VIOLATION.
+fn is_locked(e: &io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
+}
+
+/// Reads a file, waiting up to about 200 ms while another program locks it.
+fn read_bytes(file: &Path) -> io::Result<Vec<u8>> {
+    for _ in 0..LOCK_RETRIES {
+        match fs::read(file) {
+            Err(e) if is_locked(&e) => std::thread::sleep(LOCK_WAIT),
+            other => return other,
+        }
+    }
+    fs::read(file)
+}
+
 pub fn read_text(file: &Path) -> Result<String, ReadError> {
-    let bytes = fs::read(file).map_err(ReadError::Io)?;
+    let bytes = read_bytes(file).map_err(ReadError::Io)?;
     // Tolerate a UTF-8 BOM, which Windows editors sometimes add.
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
     String::from_utf8(bytes.to_vec()).map_err(|e| ReadError::Parse(e.to_string()))
@@ -123,6 +149,23 @@ mod tests {
 
         let kept = preserve_corrupt(&f).unwrap();
         assert_eq!(fs::read_to_string(kept).unwrap(), "{oops");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_briefly_locked_file_is_retried() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("a.json");
+        fs::write(&f, "{}").unwrap();
+        let lock = fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
+        assert!(read_json(&f).unwrap_err().is_transient(), "still locked after the retries");
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            drop(lock);
+        });
+        assert_eq!(read_json(&f).unwrap(), json!({}));
+        t.join().unwrap();
     }
 
     #[test]

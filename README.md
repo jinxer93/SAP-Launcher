@@ -26,6 +26,10 @@ The Rust port must match them. Regenerate it with `node src-tauri/tests/gen-sche
 ```
 powershell -ExecutionPolicy Bypass -File scripts\dist.ps1
 ```
+Add `-Public` for files you share: the build then embeds the example servers, and it stops if one of
+your own servers is found in the exe. Without it, a build that uses your `config/launchers.json` gets
+`-personal` in its file names; do not publish those.
+
 This produces two files in `dist\`:
 - `SAP-Launcher-Setup-<ver>.exe`: per-user NSIS installer with Start menu and desktop shortcuts.
 - `SAP-Launcher-<ver>.7z`: portable single exe. The default tiles (see below) are embedded.
@@ -86,6 +90,19 @@ tools. Prefer SAP Secure Login/SNC or SAP GUI SSO when available.
 - Tiles take **Application server** and **Instance** instead of a raw GUI parameter string; they are stored as `/H/<server>/S/32<instance>` (instance 01 = port 3201).
 - **Save settings** keeps Settings open and confirms with "Settings saved" in its header, like a credential's own Save.
 
+## Version 0.7.3
+- Cloud sync: ticking a category again, changing the account and the first-sync choice now survive a
+  restart before the next successful sync. Before, items could be deleted from the cloud or this PC.
+- Cloud sync: a scheduled task that arrives from another PC while Settings is open is no longer deleted
+  by the next Save settings.
+- Cloud sync: turning sync off or changing the account stops a sync that is still running.
+- A data file that another program has locked is retried briefly. If it stays locked, the backup is
+  shown but nothing is saved or synced until the file can be read again.
+- A to-do save that fails is reported, and the change is kept for the next save.
+- Text being typed in a to-do edit is kept when the list is redrawn.
+- Errors in a tile name the tile.
+- `scripts\dist.ps1 -Public` for builds without your own servers.
+
 ## Version 0.7.2
 - Credentials: the **Show** button next to Password is removed. A saved password is never loaded back,
   so there was nothing to show; while typing, the field's own eye icon reveals it.
@@ -138,7 +155,7 @@ asks for one as before.
   removes both files on this PC; the cloud copy stays.
 
 ## Version 0.2
-Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPAPI-encrypted credentials for each SAP system/client key. Credentials remain local under Electron userData and are never exported.
+Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPAPI-encrypted credentials for each SAP system/client key. Credentials remain local and are never exported.
 
 
 ## Version 0.3
@@ -175,10 +192,10 @@ Settings now manages the sapshcut path, launcher tiles, and separate Windows-DPA
 - Overdue tasks are highlighted with a red marker and an **Overdue · date** label.
 - The to-do panel has an optional **Sort: due date** toggle. Manual order remains the default so drag reordering still works; drag handles are hidden while due-date sorting is active.
 - Launch results are colour-coded (green success, red failure) and transient messages clear automatically.
-- Tiles have a bottom accent bar; RP1 defaults to red, RQ1 to blue and RD1 to green. The accent can be changed per tile in Settings, with a live accent line at the top of each tile's settings box.
+- Tiles have a bottom accent bar; RP1 defaults to red, RQ1 to amber and RD1 to green. The accent can be changed per tile in Settings, with a live accent line at the top of each tile's settings box.
 - The launcher search also matches client and system group; press Esc to clear it.
 - The Settings tile editor supports drag or ↑/↓ reordering, Duplicate, and Remove with an inline confirmation and Undo prompt.
-- Credential rows can show/hide the password, flag unsaved changes, and list the tiles that use a credential before it is removed.
+- Credential rows flag unsaved changes and list the tiles that use a credential before it is removed.
 - Destructive actions (remove tile, remove credential, clear completed, discard settings) use inline confirmation instead of blocking dialogs.
 - To-do grips are keyboard-focusable; press ↑/↓ on a grip to reorder that task. The date-picker button is also in the tab order.
 - **Clear completed** appears at the bottom of the To-do panel on the All and Completed filters whenever completed tasks exist; it stays hidden on Pending.

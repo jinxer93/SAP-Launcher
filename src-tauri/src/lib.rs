@@ -26,7 +26,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
-use state::{notify_todos, report_warnings, AppState, Inner};
+use state::{notify_todos, refresh_and_notify, report_warnings, AppState, Inner};
 
 const SWEEP_EVERY: Duration = Duration::from_secs(10 * 60);
 
@@ -70,7 +70,20 @@ fn load_state(dir: &Path) -> Result<(Inner, StartupNotices), String> {
     schedules.load();
     warnings.extend(schedules.take_warning());
 
-    let mut inner = Inner { config_file, config: loaded.config, todos, schedules, creds, todo_rev: 0, recent_added: Vec::new() };
+    let mut inner = Inner {
+        config_file,
+        config: loaded.config,
+        todos,
+        schedules,
+        creds,
+        todo_rev: 0,
+        recent_added: Vec::new(),
+        config_fallback: loaded.fallback,
+        todos_stale: false,
+        reload_rev: 0,
+        settings_stale: false,
+        config_warning: None,
+    };
     inner.run_sweep();
     Ok((inner, StartupNotices { warnings }))
 }
@@ -92,6 +105,7 @@ fn start_sweep_timer(app: AppHandle) {
         std::thread::sleep(SWEEP_EVERY);
         let state = app.state::<AppState>();
         let mut inner = state.lock();
+        refresh_and_notify(&app, &mut inner);
         if let Some(p) = inner.run_sweep() {
             notify_todos(&app, p);
             sync::mark_dirty(&app);
@@ -154,7 +168,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::list_launchers,
             commands::launch,
-            commands::list_todos,
             commands::list_todos_rev,
             commands::save_todos,
             commands::get_display,
@@ -162,7 +175,6 @@ pub fn run() {
             commands::save_settings,
             commands::check_sap_path,
             commands::pick_sap_path,
-            commands::list_credentials,
             commands::save_credential,
             commands::remove_credential,
             commands::get_sync_status,

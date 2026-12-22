@@ -2867,7 +2867,7 @@ dependencies = [
 
 [[package]]
 name = "sap-launcher"
-version = "0.7.2"
+version = "0.7.3"
 dependencies = [
  "base64 0.22.1",
  "chrono",

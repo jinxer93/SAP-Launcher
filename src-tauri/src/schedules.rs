@@ -129,14 +129,20 @@ pub struct ScheduleStore {
     corrupt_kept: Option<PathBuf>,
     warning_reported: bool,
     recovered: bool,
+    /// The file could not be opened, so `doc` is the backup. Nothing is saved
+    /// until a later `load` succeeds.
+    fallback: bool,
 }
 
 impl ScheduleStore {
     pub fn new(file: PathBuf) -> Self {
-        ScheduleStore { file, doc: blank(), warning: None, corrupt_kept: None, warning_reported: false, recovered: false }
+        ScheduleStore { file, doc: blank(), warning: None, corrupt_kept: None, warning_reported: false, recovered: false, fallback: false }
     }
 
     fn persist(&self, d: &Doc) -> std::io::Result<()> {
+        if self.fallback {
+            return Err(std::io::Error::other(safe_fs::UNREADABLE));
+        }
         safe_fs::write_json_atomic(&self.file, d)
     }
 
@@ -167,7 +173,12 @@ impl ScheduleStore {
         result
     }
 
+    pub fn is_fallback(&self) -> bool {
+        self.fallback
+    }
+
     pub fn load(&mut self) {
+        self.fallback = false;
         let text = match safe_fs::read_text(&self.file) {
             Ok(t) => t,
             Err(e) if e.is_not_found() => {
@@ -175,6 +186,7 @@ impl ScheduleStore {
                 return;
             }
             Err(e) => {
+                self.fallback = true;
                 self.doc = self.recover("could not be read", &e.to_string(), false);
                 return;
             }

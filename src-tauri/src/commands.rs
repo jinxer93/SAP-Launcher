@@ -14,16 +14,18 @@ use tauri_plugin_dialog::DialogExt;
 use crate::credentials::PublicCredential;
 use crate::launch::{self, PathCheck};
 use crate::schedules;
-use crate::state::{notify_todos, report_warnings, todos_payload, AppState, Inner};
+use crate::state::{notify_todos, refresh_and_notify, report_warnings, todos_payload, AppState, Inner};
+use crate::storage::safe_fs::UNREADABLE;
 use crate::sync::{self, SyncHandle};
 use crate::util::{str_of, str_or_empty};
 
 type R<T> = Result<T, String>;
 
-/// Runs `f` with the state locked, then reports any data recovery that
+/// Runs `f` with the state locked (after retrying files that were locked), then reports any data recovery that
 /// happened while it ran (also when `f` failed).
 fn with_inner<T>(app: &AppHandle, state: &State<'_, AppState>, f: impl FnOnce(&mut Inner) -> R<T>) -> R<T> {
     let mut inner = state.lock();
+    refresh_and_notify(app, &mut inner);
     let result = f(&mut inner);
     report_warnings(app, &mut inner);
     result
@@ -45,7 +47,7 @@ pub async fn launch(app: AppHandle, state: State<'_, AppState>, id: String) -> R
         let cred_id = item.credential_id.clone().ok_or_else(|| format!("Select a credential for \"{}\" in Settings", item.label))?;
         let secret = inner.creds.load(&cred_id)?
             .ok_or_else(|| format!("The credential selected for \"{}\" no longer exists", item.label))?;
-        // A credential whose Electron import failed is stored empty; never start SAP with it.
+        // Never start SAP without a login.
         if secret.username.is_empty() || secret.password.is_empty() {
             return Err(format!(
                 "The credential selected for \"{}\" has no user ID or password. Enter it again in Settings",
@@ -59,25 +61,16 @@ pub async fn launch(app: AppHandle, state: State<'_, AppState>, id: String) -> R
     Ok(json!({ "ok": true, "label": label }))
 }
 
-fn sweep_and_read(app: &AppHandle, inner: &mut Inner) -> Vec<Value> {
-    if let Some(payload) = inner.run_sweep() {
-        notify_todos(app, payload);
-        sync::mark_dirty(app);
-    }
-    inner.todos.read()
-}
-
-#[tauri::command]
-pub async fn list_todos(app: AppHandle, state: State<'_, AppState>) -> R<Vec<Value>> {
-    with_inner(&app, &state, |inner| Ok(sweep_and_read(&app, inner)))
-}
-
-/// Like `list_todos`, plus the to-do revision the list corresponds to; the
+/// Sweeps, then returns the to-do list and the revision the list corresponds to; the
 /// bridge sends it back with `save_todos` (see `Inner::merge_unseen`).
 #[tauri::command]
 pub async fn list_todos_rev(app: AppHandle, state: State<'_, AppState>) -> R<Value> {
     with_inner(&app, &state, |inner| {
-        let items = sweep_and_read(&app, inner);
+        if let Some(payload) = inner.run_sweep() {
+            notify_todos(&app, payload);
+            sync::mark_dirty(&app);
+        }
+        let items = inner.todos_for_ui();
         Ok(json!({ "items": items, "rev": inner.todo_rev }))
     })
 }
@@ -86,6 +79,7 @@ pub async fn list_todos_rev(app: AppHandle, state: State<'_, AppState>) -> R<Val
 pub async fn save_todos(app: AppHandle, state: State<'_, AppState>, items: Value, rev: Option<u64>) -> R<Vec<Value>> {
     let items = items.as_array().ok_or("Invalid to-do data")?;
     let saved = with_inner(&app, &state, |inner| {
+        inner.check_todo_save(rev)?;
         let items = inner.merge_unseen(items, rev);
         inner.todos.save(&items)
     })?;
@@ -101,6 +95,7 @@ pub async fn get_display(state: State<'_, AppState>) -> R<Value> {
 #[tauri::command]
 pub async fn get_settings(app: AppHandle, state: State<'_, AppState>) -> R<Value> {
     with_inner(&app, &state, |inner| {
+        inner.settings_stale = inner.settings_fallback();
         Ok(json!({
             "sapshcutPath": inner.config.sapshcut_path,
             "display": inner.config.display,
@@ -119,6 +114,15 @@ pub async fn save_settings(app: AppHandle, state: State<'_, AppState>, d: Value)
         _ => None,
     };
     let result = with_inner(&app, &state, |inner| {
+        // Never save over a file whose current contents are unknown.
+        inner.creds.check_readable()?;
+        inner.todos.read_current()?;
+        if inner.settings_fallback() {
+            return Err(UNREADABLE.into());
+        }
+        if inner.settings_stale {
+            return Err("Settings were opened while a data file was in use, so they may be out of date. Close and reopen Settings, then make the change again.".into());
+        }
         let known: HashSet<String> = inner.creds.ids().into_iter().collect();
         for x in d.get("launchers").and_then(Value::as_array).into_iter().flatten() {
             let cred = str_or_empty(x.get("credentialId"));
@@ -149,7 +153,7 @@ pub async fn save_settings(app: AppHandle, state: State<'_, AppState>, d: Value)
             let saved = inner.schedules.save_schedules(input).map_err(|e| e.to_string())?;
             // Never put back an instance of a schedule that was just removed.
             inner.recent_added.retain(|(_, x)| saved.iter().any(|s| x["scheduleId"].as_str() == Some(s.id.as_str())));
-            let (next, changed) = schedules::reconcile_todos(inner.todos.read(), &saved);
+            let (next, changed) = schedules::reconcile_todos(inner.todos.read_current()?, &saved);
             todos_changed = changed;
             if todos_changed {
                 inner.todos.save(&next)?;
@@ -161,7 +165,7 @@ pub async fn save_settings(app: AppHandle, state: State<'_, AppState>, d: Value)
             let payload = todos_payload(inner, &[]);
             notify_todos(&app, payload);
         }
-        Ok(json!({ "display": inner.config.display, "todos": inner.todos.read() }))
+        Ok(json!({ "display": inner.config.display, "todos": inner.todos.read_current().ok() }))
     })?;
     if let Some(p) = prefs {
         sync::save_prefs(&app, p)?;
@@ -187,11 +191,6 @@ pub async fn pick_sap_path(app: AppHandle) -> Option<String> {
 }
 
 #[tauri::command]
-pub async fn list_credentials(app: AppHandle, state: State<'_, AppState>) -> R<Vec<PublicCredential>> {
-    with_inner(&app, &state, |inner| Ok(inner.creds.list()))
-}
-
-#[tauri::command]
 pub async fn save_credential(app: AppHandle, state: State<'_, AppState>, d: Value) -> R<Vec<PublicCredential>> {
     with_inner(&app, &state, |inner| {
         inner.creds.save(&d)?;
@@ -202,6 +201,7 @@ pub async fn save_credential(app: AppHandle, state: State<'_, AppState>, d: Valu
 #[tauri::command]
 pub async fn remove_credential(app: AppHandle, state: State<'_, AppState>, id: String) -> R<Vec<PublicCredential>> {
     with_inner(&app, &state, |inner| {
+        inner.creds.check_readable()?;
         // Unlink the tiles first: if removing the credential then fails, tiles are
         // merely unlinked instead of pointing at a credential that is gone.
         let mut cfg = inner.config.clone();

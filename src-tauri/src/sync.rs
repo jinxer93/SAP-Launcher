@@ -23,7 +23,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use zeroize::Zeroizing;
 
 use crate::cloud::{self, Account, Client, CloudError, Remote};
-use crate::state::{notify_todos, report_warnings, todos_payload, AppState, Inner};
+use crate::state::{notify_todos, refresh_and_notify, report_warnings, todos_payload, AppState, Inner};
 use crate::storage::safe_fs;
 
 const DEBOUNCE: Duration = Duration::from_secs(3);
@@ -401,6 +401,12 @@ impl Changes {
     pub fn any(&self) -> bool {
         self.config || self.todos || self.schedules
     }
+
+    /// Whether anything shown in Settings changed. An open Settings page must
+    /// then reload: saving its old list would delete what just arrived.
+    pub fn settings_page(&self) -> bool {
+        self.config || self.schedules
+    }
 }
 
 pub fn changes(local: &Value, apply: &Value) -> Changes {
@@ -449,8 +455,13 @@ pub fn validate_doc(doc: &Value) -> Result<(), String> {
 
 // ---------------------------------------------------------------- local view
 
-/// The local data in the synced document's shape (all categories).
-pub fn build_view(inner: &mut Inner) -> Value {
+/// The local data in the synced document's shape (all categories). Fails when
+/// a file cannot be opened: merging its backup would look like local edits.
+pub fn build_view(inner: &mut Inner) -> Result<Value, String> {
+    let mut todos = inner.todos.read_current()?;
+    if inner.settings_fallback() {
+        return Err(safe_fs::UNREADABLE.into());
+    }
     let labels: HashMap<String, String> = inner.creds.list().into_iter().map(|c| (c.id, c.label)).collect();
     let mut tiles = inner.config.launchers.clone();
     tiles.sort_by(|a, b| a.order_f64().total_cmp(&b.order_f64()));
@@ -466,20 +477,19 @@ pub fn build_view(inner: &mut Inner) -> Value {
             })
         })
         .collect();
-    let mut todos = inner.todos.read();
     renumber(&mut todos, 0);
-    json!({
+    Ok(json!({
         "app": APP, "schemaVersion": DOC_SCHEMA,
         "launchers": tiles,
         "settings": { "sapshcutPath": inner.config.sapshcut_path, "display": inner.config.display },
         "todos": todos,
         "schedules": inner.schedules.list(),
         "lastTriggered": inner.schedules.state(),
-    })
+    }))
 }
 
-/// Writes a merged view to the local stores. Returns whether tiles or
-/// settings changed, and the `todos:changed` payload when to-dos did.
+/// Writes a merged view to the local stores. Returns whether tiles,
+/// settings or schedules changed, and the `todos:changed` payload when to-dos did.
 fn apply_view(inner: &mut Inner, local: &Value, view: &Value) -> Result<(bool, Option<Value>), String> {
     let ch = changes(local, view);
     if ch.config {
@@ -521,7 +531,7 @@ fn apply_view(inner: &mut Inner, local: &Value, view: &Value) -> Result<(bool, O
     }
     let mut todos_changed = false;
     if ch.todos {
-        let before: HashSet<String> = inner.todos.read().iter().filter_map(|x| id_of(x).map(str::to_string)).collect();
+        let before: HashSet<String> = inner.todos.read_current()?.iter().filter_map(|x| id_of(x).map(str::to_string)).collect();
         let saved = inner.todos.save(list(view, "todos"))?;
         let added: Vec<Value> = saved.iter().filter(|x| id_of(x).is_some_and(|id| !before.contains(id))).cloned().collect();
         // Like sweep additions: a renderer save based on an older list must not drop them.
@@ -529,7 +539,7 @@ fn apply_view(inner: &mut Inner, local: &Value, view: &Value) -> Result<(bool, O
         todos_changed = true;
     }
     if ch.schedules {
-        let (next, changed) = crate::schedules::reconcile_todos(inner.todos.read(), &inner.schedules.list());
+        let (next, changed) = crate::schedules::reconcile_todos(inner.todos.read_current()?, &inner.schedules.list());
         if changed {
             inner.todos.save(&next)?;
             todos_changed = true;
@@ -540,7 +550,7 @@ fn apply_view(inner: &mut Inner, local: &Value, view: &Value) -> Result<(bool, O
         p["cloud"] = json!(true);
         p
     });
-    Ok((ch.config, payload))
+    Ok((ch.settings_page(), payload))
 }
 
 // ---------------------------------------------------------------- files
@@ -564,6 +574,35 @@ struct SyncState {
     base: Option<Value>,
     first: Option<Mode>,
     last_ok: Option<String>,
+    /// The preferences `base` was agreed under. A category enabled since then
+    /// has no usable base (see `Prefs::newly_enabled`). Kept in the file, so
+    /// it also works when the app restarts before the next successful sync.
+    prefs: Option<Prefs>,
+    /// The account `base` belongs to (see `account_key`).
+    account: Option<String>,
+}
+
+impl SyncState {
+    /// Drops the base of categories enabled since it was agreed.
+    fn adopt_prefs(&mut self, prefs: &Prefs) {
+        let reset = self.prefs.map(|p| p.newly_enabled(prefs)).unwrap_or_default();
+        self.prefs = Some(*prefs);
+        let Some(base) = self.base.as_mut() else { return };
+        for key in reset {
+            match key {
+                "display" | "sapshcutPath" => {
+                    if let Some(s) = base.get_mut("settings").and_then(Value::as_object_mut) {
+                        s.insert(key.into(), Value::Null);
+                    }
+                }
+                k => base[k] = Value::Null,
+            }
+        }
+    }
+}
+
+fn account_key(a: &Account) -> String {
+    format!("{}|{}", a.supabase_url, a.email.to_lowercase())
 }
 
 fn account_path(dir: &Path) -> PathBuf {
@@ -612,10 +651,32 @@ fn load_state(dir: &Path) -> SyncState {
     safe_fs::read_json(&state_path(dir)).ok().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
 }
 
+/// The state for `a`. A base agreed with another account is never used:
+/// without a base the merge is a union, which deletes nothing.
+fn load_state_for(dir: &Path, a: &Account) -> SyncState {
+    let s = load_state(dir);
+    let key = account_key(a);
+    if s.account.as_ref().is_some_and(|k| *k != key) {
+        return SyncState { account: Some(key), ..SyncState::default() };
+    }
+    SyncState { account: Some(key), ..s }
+}
+
+fn write_state(dir: &Path, s: &SyncState) -> Result<(), String> {
+    safe_fs::write_json_atomic(&state_path(dir), s).map_err(|e| e.to_string())
+}
+
 fn save_state(dir: &Path, s: &SyncState) {
-    if let Err(e) = safe_fs::write_json_atomic(&state_path(dir), s) {
+    if let Err(e) = write_state(dir, s) {
         crate::applog::warn(&format!("Could not save cloud sync state: {e}"));
     }
+}
+
+/// Stores a newly set up account. The state goes first: if only one file gets
+/// written, its account does not match and `load_state_for` ignores it.
+fn store_setup(dir: &Path, a: &Account, prefs: &Prefs, first: Option<Mode>) -> Result<(), String> {
+    write_state(dir, &SyncState { first, prefs: Some(*prefs), account: Some(account_key(a)), ..SyncState::default() })?;
+    save_account(dir, a, prefs)
 }
 
 // ---------------------------------------------------------------- worker
@@ -640,10 +701,6 @@ struct Shared {
     wake: bool,
     next_try: Option<Instant>,
     last_cycle: Option<Instant>,
-    /// Base keys to drop at the start of the next cycle (see `Prefs::newly_enabled`).
-    reset_base: Vec<&'static str>,
-    /// Replaces the sync state at the start of the next cycle (new account).
-    new_state: Option<SyncState>,
 }
 
 pub struct SyncHandle {
@@ -674,13 +731,9 @@ impl SyncHandle {
         })
     }
 
-    fn set_status(&self, app: &AppHandle, f: impl FnOnce(&mut Status)) {
-        let status = {
-            let mut s = self.lock();
-            f(&mut s.status);
-            s.status.clone()
-        };
-        let _ = app.emit("sync:status", status);
+    /// False once the account was changed or sync was turned off.
+    fn is_current(&self, generation: u64) -> bool {
+        self.lock().generation == generation
     }
 }
 
@@ -691,7 +744,15 @@ fn off_status() -> Status {
 /// Loads the account (if any) and starts the worker. Call after the app state is managed.
 pub fn start(app: &AppHandle, dir: PathBuf) {
     let loaded = load_account(&dir);
-    let last_ok = load_state(&dir).last_ok;
+    let last_ok = loaded.as_ref().and_then(|(a, prefs)| {
+        let mut state = load_state_for(&dir, a);
+        if state.prefs.is_none() && state.base.is_some() {
+            // Written before v0.7.3: record the preferences before they can change.
+            state.prefs = Some(*prefs);
+            save_state(&dir, &state);
+        }
+        state.last_ok
+    });
     let status = match &loaded {
         Some((a, _)) => Status { state: "syncing", last_ok, message: "Connecting…".into(), email: Some(a.email.clone()) },
         None => off_status(),
@@ -712,8 +773,6 @@ pub fn start(app: &AppHandle, dir: PathBuf) {
             wake: false,
             next_try: None,
             last_cycle: None,
-            reset_base: Vec::new(),
-            new_state: None,
         }),
         cv: Condvar::new(),
     });
@@ -754,8 +813,6 @@ pub fn save_prefs(app: &AppHandle, prefs: Prefs) -> Result<(), String> {
         return Ok(());
     }
     save_account(&h.dir, &account, &prefs)?;
-    let reset = s.prefs.newly_enabled(&prefs);
-    s.reset_base.extend(reset);
     s.prefs = prefs;
     s.wake = true;
     h.cv.notify_all();
@@ -821,11 +878,11 @@ pub fn setup(app: &AppHandle, input: SetupInput) -> Result<Value, String> {
             return Ok(json!({ "needsChoice": true, "device": r.device, "updatedAt": r.updated_at }));
         }
     }
-    let prefs = h.lock().prefs;
-    save_account(&h.dir, &account, &prefs)?;
+    let first = remote.is_some().then(|| input.mode.unwrap_or(Mode::Merge));
     {
+        // Held while writing, so a sync that is still running cannot save its old state on top.
         let mut s = h.lock();
-        s.new_state = Some(SyncState { revision: 0, base: None, first: remote.is_some().then(|| input.mode.unwrap_or(Mode::Merge)), last_ok: None });
+        store_setup(&h.dir, &account, &s.prefs, first)?;
         s.status = Status { state: "syncing", last_ok: None, message: "Connecting…".into(), email: Some(account.email.clone()) };
         s.account = Some(account);
         s.generation += 1;
@@ -842,8 +899,6 @@ struct Job {
     prefs: Prefs,
     generation: u64,
     was_dirty: bool,
-    reset: Vec<&'static str>,
-    new_state: Option<SyncState>,
 }
 
 fn next_job(h: &SyncHandle) -> Job {
@@ -869,8 +924,6 @@ fn next_job(h: &SyncHandle) -> Job {
                     prefs: s.prefs,
                     generation: s.generation,
                     was_dirty,
-                    reset: std::mem::take(&mut s.reset_base),
-                    new_state: s.new_state.take(),
                 };
             }
             let mut deadlines = Vec::new();
@@ -899,33 +952,26 @@ fn device_name() -> String {
 fn worker(app: AppHandle) {
     let h = app.state::<SyncHandle>();
     let mut client: Option<(u64, Client)> = None;
-    let mut state = load_state(&h.dir);
+    let mut state = SyncState::default();
     loop {
-        let Job { account, prefs, generation, was_dirty, reset, new_state } = next_job(&h);
-        if let Some(ns) = new_state {
-            state = ns;
-        }
-        if let Some(base) = state.base.as_mut() {
-            for key in reset {
-                match key {
-                    "display" | "sapshcutPath" => {
-                        if let Some(s) = base.get_mut("settings").and_then(Value::as_object_mut) {
-                            s.insert(key.into(), Value::Null);
-                        }
-                    }
-                    k => base[k] = Value::Null,
-                }
-            }
-        }
+        let Job { account, prefs, generation, was_dirty } = next_job(&h);
         if client.as_ref().is_none_or(|(g, _)| *g != generation) {
+            state = load_state_for(&h.dir, &account);
             client = Some((generation, Client::new(account)));
         }
-        h.set_status(&app, |s| {
-            s.state = "syncing";
-            s.message = "Syncing…".into();
-        });
+        state.adopt_prefs(&prefs);
+        let status = {
+            let mut s = h.lock();
+            if s.generation != generation {
+                continue;
+            }
+            s.status.state = "syncing";
+            s.status.message = "Syncing…".into();
+            s.status.clone()
+        };
+        let _ = app.emit("sync:status", status);
         let (_, c) = client.as_mut().expect("client was just set");
-        let result = cycle(&app, c, &prefs, &mut state, &h.dir);
+        let result = cycle(&app, c, &prefs, &mut state, &|| h.is_current(generation));
         let mut s = h.lock();
         if s.generation != generation {
             continue; // the account changed or sync was turned off meanwhile
@@ -973,18 +1019,22 @@ enum Cycle {
     Retry,
 }
 
-fn snapshot(app: &AppHandle) -> Value {
+fn snapshot(app: &AppHandle) -> Result<Value, CloudError> {
     let st = app.state::<AppState>();
     let mut inner = st.lock();
+    refresh_and_notify(app, &mut inner);
     let v = build_view(&mut inner);
     report_warnings(app, &mut inner);
-    v
+    v.map_err(|_| CloudError::Offline("a data file on this PC is in use".into()))
 }
 
-fn cycle(app: &AppHandle, client: &mut Client, prefs: &Prefs, state: &mut SyncState, dir: &Path) -> Result<Cycle, CloudError> {
+/// One pull, merge, apply and push. `current` turns false when the account is
+/// changed or sync is turned off; nothing is applied or pushed after that (the
+/// worker discards the result). The worker saves `state`.
+fn cycle(app: &AppHandle, client: &mut Client, prefs: &Prefs, state: &mut SyncState, current: &dyn Fn() -> bool) -> Result<Cycle, CloudError> {
     let path_ok = |p: &str| crate::launch::check_sap_path(p).ok;
     for _ in 0..3 {
-        let local = snapshot(app);
+        let local = snapshot(app)?;
         let remote: Option<Remote> = client.pull()?;
         if let Some(r) = &remote {
             validate_doc(&r.doc).map_err(CloudError::Server)?;
@@ -1000,15 +1050,15 @@ fn cycle(app: &AppHandle, client: &mut Client, prefs: &Prefs, state: &mut SyncSt
         if changes(&local, &out.apply).any() {
             let st = app.state::<AppState>();
             let mut inner = st.lock();
-            if build_view(&mut inner) != local {
+            if !current() || build_view(&mut inner).ok().as_ref() != Some(&local) {
                 return Ok(Cycle::Retry);
             }
             let applied = apply_view(&mut inner, &local, &out.apply);
             let sweep = inner.run_sweep();
             report_warnings(app, &mut inner);
             drop(inner);
-            let (config_changed, todos) = applied.map_err(|e| CloudError::Server(format!("Could not apply the cloud copy ({e})")))?;
-            if config_changed {
+            let (settings_changed, todos) = applied.map_err(|e| CloudError::Server(format!("Could not apply the cloud copy ({e})")))?;
+            if settings_changed {
                 let _ = app.emit("launchers:changed", ());
             }
             if let Some(mut p) = sweep {
@@ -1024,6 +1074,9 @@ fn cycle(app: &AppHandle, client: &mut Client, prefs: &Prefs, state: &mut SyncSt
         }
         let needs_push = cloud_doc != Some(&out.push);
         if needs_push {
+            if !current() {
+                return Ok(Cycle::Retry);
+            }
             let expected = remote.as_ref().map_or(0, |r| r.revision);
             match client.push(expected, &out.push, &device_name())? {
                 Some(rev) => {
@@ -1037,7 +1090,6 @@ fn cycle(app: &AppHandle, client: &mut Client, prefs: &Prefs, state: &mut SyncSt
             state.base = Some(r.doc);
         }
         state.first = None;
-        save_state(dir, state);
         return Ok(Cycle::Done { conflicts: out.conflicts });
     }
     Err(CloudError::Offline("The cloud copy kept changing".into()))
@@ -1224,6 +1276,71 @@ mod tests {
         let a = Prefs::default();
         let b = Prefs { display: true, todos: false, ..a };
         assert_eq!(a.newly_enabled(&b), ["display"]);
+    }
+
+    fn account(email: &str) -> Account {
+        Account { supabase_url: "https://x.supabase.co".into(), publishable_key: "k".into(), email: email.into(), password: Zeroizing::new("p".into()) }
+    }
+
+    #[test]
+    fn category_enabled_before_a_restart_does_not_delete_cloud_items() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = account("a@example.com");
+        let off = Prefs { todos: false, ..Prefs::default() };
+        let on = Prefs::default();
+        let cloud = view(vec![], vec![json!({ "id": "c1", "text": "cloud only" })], "C:\\s.exe");
+        let local = view(vec![], vec![json!({ "id": "d1", "text": "local only" })], "C:\\s.exe");
+        // Last sync with to-dos off: the base holds the cloud's to-dos.
+        save_state(dir.path(), &SyncState { base: Some(cloud.clone()), prefs: Some(off), account: Some(account_key(&a)), ..SyncState::default() });
+        // To-dos ticked while offline, then the app restarts: only the file is left.
+        let mut s = load_state_for(dir.path(), &a);
+        s.adopt_prefs(&on);
+        let out = merge(s.base.as_ref(), &local, Some(&cloud), &on, &|_| true);
+        let mut got = ids(list(&out.push, "todos"));
+        got.sort();
+        assert_eq!(got, ["c1", "d1"]);
+        // Without a change of preferences the base is kept, so deletions still sync.
+        let mut s = load_state_for(dir.path(), &a);
+        s.adopt_prefs(&off);
+        assert_eq!(s.base, Some(cloud));
+    }
+
+    #[test]
+    fn base_of_another_account_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = SyncState { base: Some(json!({ "todos": [] })), last_ok: Some("x".into()), account: Some(account_key(&account("a@example.com"))), ..SyncState::default() };
+        save_state(dir.path(), &old);
+        assert!(load_state_for(dir.path(), &account("A@example.com")).base.is_some());
+        let s = load_state_for(dir.path(), &account("b@example.com"));
+        assert!(s.base.is_none() && s.first.is_none() && s.last_ok.is_none());
+        // A file from before v0.7.3 has no account and is still used.
+        std::fs::write(state_path(dir.path()), r#"{"revision":3,"base":{"todos":[]},"first":null,"lastOk":"x"}"#).unwrap();
+        assert!(load_state_for(dir.path(), &account("b@example.com")).base.is_some());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn first_sync_choice_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        save_state(dir.path(), &SyncState { base: Some(json!({ "todos": [] })), ..SyncState::default() });
+        let a = account("new@example.com");
+        store_setup(dir.path(), &a, &Prefs::default(), Some(Mode::Cloud)).unwrap();
+        let (loaded, _) = load_account(dir.path()).unwrap();
+        let s = load_state_for(dir.path(), &loaded);
+        assert_eq!(s.first, Some(Mode::Cloud));
+        assert!(s.base.is_none(), "the old account's base is gone");
+    }
+
+    #[test]
+    fn schedule_only_change_reloads_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut inner, _) = crate::load_state(dir.path()).unwrap();
+        let local = build_view(&mut inner).unwrap();
+        let mut remote = local.clone();
+        remote["schedules"] = json!([{ "id": "sch-a", "text": "x", "every": 1, "unit": "days", "startDate": "2099-01-01", "enabled": true }]);
+        let (settings_changed, todos) = apply_view(&mut inner, &local, &remote).unwrap();
+        assert!(settings_changed && todos.is_none());
+        assert_eq!(inner.schedules.list().len(), 1);
     }
 
     /// Live check against the configured account (Settings › Cloud sync on

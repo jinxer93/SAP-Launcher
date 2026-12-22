@@ -7,11 +7,11 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::schedule_date::is_iso_date;
 use crate::storage::safe_fs::{self, ReadError};
 use crate::util::{str_of, str_or_empty, trim_clip, truthy};
 
 const SCHEMA: u32 = 2;
-static DATE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}$").unwrap());
 static SCHEDULE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9-]{3,40}$").unwrap());
 static ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-f0-9-]+$").unwrap());
 
@@ -35,6 +35,8 @@ pub struct TodoStore {
     corrupt_kept: Option<PathBuf>,
     recovered: bool,
     warning_reported: bool,
+    /// The last read could not open the file and returned the backup instead.
+    fallback: bool,
 }
 
 /// Accepts schema 1 or 2 with an `items` array.
@@ -58,12 +60,12 @@ pub fn clean_items(items: &[Value]) -> Vec<TodoItem> {
             let occ = str_or_empty(x.get("occurrenceDate"));
             // Instances created by a recurring schedule keep their link so the
             // scheduler can dedupe and Settings can clean up removed schedules.
-            let linked = SCHEDULE_RE.is_match(&sid) && DATE_RE.is_match(&occ);
+            let linked = SCHEDULE_RE.is_match(&sid) && is_iso_date(&occ);
             TodoItem {
                 id,
                 text: trim_clip(&str_or_empty(x.get("text")), 300),
                 completed: x.get("completed").is_some_and(truthy),
-                due_date: DATE_RE.is_match(&due).then_some(due),
+                due_date: is_iso_date(&due).then_some(due),
                 order: i,
                 schedule_id: linked.then_some(sid),
                 occurrence_date: linked.then_some(occ),
@@ -75,15 +77,32 @@ pub fn clean_items(items: &[Value]) -> Vec<TodoItem> {
 
 impl TodoStore {
     pub fn new(file: PathBuf) -> Self {
-        TodoStore { file, warning: None, corrupt_kept: None, recovered: false, warning_reported: false }
+        TodoStore { file, warning: None, corrupt_kept: None, recovered: false, warning_reported: false, fallback: false }
+    }
+
+    /// Whether the last `read` returned the backup because the file could not
+    /// be opened. Such a list is fine to show but must never be saved.
+    pub fn is_fallback(&self) -> bool {
+        self.fallback
+    }
+
+    /// Like `read`, but an error when the file cannot be opened. Use this for
+    /// every list that is changed and saved again, or synced.
+    pub fn read_current(&mut self) -> Result<Vec<Value>, String> {
+        let items = self.read();
+        if self.fallback { Err(safe_fs::UNREADABLE.into()) } else { Ok(items) }
     }
 
     /// Reads the current items from disk, recovering a damaged file.
     pub fn read(&mut self) -> Vec<Value> {
+        self.fallback = false;
         let text = match safe_fs::read_text(&self.file) {
             Ok(t) => t,
             Err(e) if e.is_not_found() => return vec![],
-            Err(e) => return self.recover("could not be read", &e.to_string(), false),
+            Err(e) => {
+                self.fallback = true;
+                return self.recover("could not be read", &e.to_string(), false);
+            }
         };
         match safe_fs::parse_json(&text).and_then(|d| items_of(&d).map_err(ReadError::Parse)) {
             Ok(items) => items,
@@ -156,7 +175,7 @@ mod tests {
         let c = clean_items(&[
             json!({ "id": "ABC", "text": "  hello ", "completed": 1, "dueDate": "2026-12-18" }),
             json!({ "id": "abc-1", "text": "   " }),
-            json!({ "id": "abc-2", "text": "linked", "scheduleId": "sch-1", "occurrenceDate": "2026-12-18", "dueDate": "18-12" }),
+            json!({ "id": "abc-2", "text": "linked", "scheduleId": "sch-1", "occurrenceDate": "2026-12-18", "dueDate": "2026-02-30" }),
             json!({ "id": "abc-3", "text": "half", "scheduleId": "sch-1" }),
         ]);
         assert_eq!(c.len(), 3);
